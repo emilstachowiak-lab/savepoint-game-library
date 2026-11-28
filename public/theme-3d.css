@@ -63,7 +63,8 @@ html[data-theme="3d"] #appShell :is(.brand em, .eyebrow, .stat-label, .stat-labe
   color: var(--muted);
 }
 
-html[data-theme="3d"] #appShell :is(.app-menu-toggle, .local-badge, .hero-actions .secondary, .hero-actions .primary, .empty .primary) {
+html[data-theme="3d"] #appShell :is(.app-menu-toggle, .local-badge, .hero-actions .secondary, .hero-actions .primary, .empty .primary),
+html[data-theme="3d"] #appMenu #staticBackgroundColorReset {
   border-color: #514057;
   border-radius: 8px;
   background: #312538;
@@ -78,7 +79,8 @@ html[data-theme="3d"] #appShell :is(.hero-actions .primary, .empty .primary) {
   font-weight: 650;
 }
 
-html[data-theme="3d"] #appShell :is(.app-menu-toggle, .hero-actions button, .empty .primary):hover:not(:disabled) {
+html[data-theme="3d"] #appShell :is(.app-menu-toggle, .hero-actions button, .empty .primary):hover:not(:disabled),
+html[data-theme="3d"] #appMenu #staticBackgroundColorReset:hover:not(:disabled) {
   border-color: #ae7c96;
   background: #54384e;
 }
