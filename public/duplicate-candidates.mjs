@@ -145,18 +145,28 @@ const changedNumber = (a, b) => a.numbers && b.numbers && a.numbers !== b.number
 const abbreviates = (a, b) => a.compact !== b.compact && !changedNumber(a, b)
   && a.short.some(form => b.short.includes(form) || b.expansion.has(form));
 
-function editDistance(a, b) {
-  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+const distanceRows = [new Uint8Array(81), new Uint8Array(81)];
+function withinEditDistance(a, b, limit) {
+  const outside = limit + 1;
+  let [previous, row] = distanceRows;
+  for (let j = 0; j <= limit && j <= b.length; j++) previous[j] = j;
+  if (limit < b.length) previous[limit + 1] = outside;
   for (let i = 1; i <= a.length; i++) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const old = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + Number(a[i - 1] !== b[j - 1]));
-      previous = old;
+    const first = Math.max(1, i - limit);
+    const last = Math.min(b.length, i + limit);
+    row[first - 1] = first === 1 ? i : outside;
+    if (last < b.length) row[last + 1] = outside;
+    let best = row[first - 1];
+    for (let j = first; j <= last; j++) {
+      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
+      best = Math.min(best, row[j]);
     }
+    if (best > limit) return false;
+    const finished = row;
+    row = previous;
+    previous = finished;
   }
-  return row[b.length];
+  return previous[b.length] <= limit;
 }
 
 function similar(a, b) {
@@ -173,10 +183,20 @@ function similar(a, b) {
   const tolerance = length >= 12 ? 2 : 1;
   return length >= 5 && length <= 80 && Math.abs(a.compact.length - b.compact.length) <= tolerance
     && /^[a-z\d]+$/.test(a.compact) && /^[a-z\d]+$/.test(b.compact)
-    && editDistance(a.compact, b.compact) <= tolerance;
+    && withinEditDistance(a.compact, b.compact, tolerance);
 }
 
 const compare = (a, b) => a === b ? 0 : a < b ? -1 : 1;
+
+function firstIndexAtLeast(values, minimum) {
+  let start = 0, end = values.length;
+  while (start < end) {
+    const middle = (start + end) >>> 1;
+    if (values[middle] < minimum) start = middle + 1;
+    else end = middle;
+  }
+  return start;
+}
 
 export function createCandidateScan(games, maxPairs = 32) {
   const profiles = games.map(profile).filter(item => item.compact)
@@ -208,8 +228,10 @@ export function createCandidateScan(games, maxPairs = 32) {
         const minimum = phase === 0 ? startRight : Math.max(left + 1, startRight);
         const adjacent = new Set();
         for (const key of keys(first, false, phase)) {
-          for (const candidate of index.get(key) ?? []) {
-            if (candidate >= minimum && candidate !== left) adjacent.add(candidate);
+          const candidates = index.get(key);
+          if (!candidates) continue;
+          for (let at = firstIndexAtLeast(candidates, minimum); at < candidates.length; at++) {
+            if (candidates[at] !== left) adjacent.add(candidates[at]);
           }
         }
         for (const right of [...adjacent].sort((a, b) => a - b)) {
@@ -229,8 +251,7 @@ export function createCandidateScan(games, maxPairs = 32) {
 }
 
 export function nextCandidatePage(scan, position) {
-  let page = scan(position);
-  while (!page.pairs.length && page.next) page = scan(page.next);
+  const page = scan(position);
   return { pairs: page.pairs.map(pair => pair.map(game => [game.id, game.revision])), next: page.next };
 }
 

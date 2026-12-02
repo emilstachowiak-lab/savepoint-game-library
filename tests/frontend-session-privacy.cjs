@@ -195,6 +195,16 @@ async function main(){
  {
   const t=fixture();
   apply(t);
+  const request=t.context.apiRequest('POST',{action:'ai-recognize',uploadId:'fixture'});
+  advance(t,20000);
+  t.respond(0,200,{ok:true,session:{...metadata(t,{idleAge:20,authAge:80}),requestReceivedAt:t.baseSeconds}});
+  await request;
+  assert.equal(state(t).remaining,1780000,'Server processing time is counted once');
+  console.log('PASS: long API operations keep deadlines anchored to server request receipt');
+ }
+ {
+  const t=fixture();
+  apply(t);
   t.context.openModal(game);
   t.nodes.title.value='Unwritten draft';
   t.context.fetch=()=>{throw new Error('Returning to an unexpired session must work offline');
@@ -381,8 +391,14 @@ async function main(){
   const imported=t.nodes.importFile.onchange({target:input});
   await flush();
   assert.equal(t.requests.length,1);
-  assert.equal(action(t.requests[0]),'replace','File selection goes directly to the authorized import');
-  t.respond(0,200,{ok:true,games:[{...game,title:'Imported fixture'}],session:metadata(t)});
+  assert.equal(action(t.requests[0]),'collection-version','File selection goes directly to the version check for import');
+  t.respond(0,200,{ok:true,collectionVersion:3,session:metadata(t)});await flush();
+  const {uploadId,expectedCollectionVersion}=JSON.parse(t.requests[1].options.body);
+  assert.equal(expectedCollectionVersion,3);
+  t.respond(1,200,{ok:true,uploadId,offset:0,session:metadata(t)});await flush();
+  t.respond(2,200,{ok:true,offset:1,session:metadata(t)});await flush();
+  t.respond(3,200,{ok:true,committed:true,inserted:1,session:metadata(t)});await flush();
+  t.respond(4,200,{ok:true,games:[{...game,title:'Imported fixture'}],session:metadata(t)});
   await imported;
   assert.equal(input.value,'');
   assert(t.nodes.grid.textContent.includes('Imported fixture'));

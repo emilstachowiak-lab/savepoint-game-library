@@ -1,4 +1,4 @@
-import { ApiError, fail } from './http.mjs';
+import { ApiError, fail, sha256 } from './http.mjs';
 import { chooseCovers, providerJson } from './gemini.mjs';
 
 const aliases = {
@@ -30,30 +30,43 @@ function groups(items, size) {
   return list;
 }
 
-async function boundedParallel(items, map) {
+async function boundedParallel(items, map, concurrency = 4) {
   const result = [];
-  for (const group of groups(items, 4)) {
+  for (const group of groups(items, concurrency)) {
     result.push(...await Promise.all(group.map(item => Promise.resolve().then(() => map(item)).catch(() => null))));
   }
   return result;
+}
+
+let twitchAccess;
+async function twitchToken(client, secret, signal) {
+  const credentials = await sha256(JSON.stringify([client, secret]));
+  if (twitchAccess?.credentials === credentials && Date.now() < twitchAccess.expires) return twitchAccess.token;
+  const { access_token: token, expires_in: duration } = await providerJson('https://id.twitch.tv/oauth2/token', {
+    method: 'POST',
+    body: new URLSearchParams({ client_id: client, client_secret: secret, grant_type: 'client_credentials' }),
+  }, signal);
+  if (!credential(token)) return null;
+  if (Number.isSafeInteger(duration) && duration > 60) {
+    twitchAccess = { credentials, token, expires: Date.now() + Math.min(duration - 60, 300) * 1000 };
+  }
+  return token;
 }
 
 async function igdb(titles, env, signal) {
   const client = env.IGDB_CLIENT_ID;
   const secret = env.IGDB_CLIENT_SECRET;
   if (!credential(client) || !credential(secret)) return [];
-  const { access_token: token } = await providerJson('https://id.twitch.tv/oauth2/token', {
-    method: 'POST',
-    body: new URLSearchParams({ client_id: client, client_secret: secret, grant_type: 'client_credentials' }),
-  }, signal);
-  if (!credential(token)) return [];
   const safe = titles.filter(title => !/["\\]/.test(title));
+  if (!safe.length) return [];
+  const token = await twitchToken(client, secret, signal);
+  if (!token) return [];
   const replies = await boundedParallel(groups(safe, 10), group => providerJson('https://api.igdb.com/v4/games', {
     method: 'POST',
     headers: { 'Client-ID': client, Authorization: 'Bearer ' + token, 'Content-Type': 'text/plain' },
     body: 'fields name,slug,cover.image_id,platforms.name,first_release_date; where ('
       + group.map(title => 'name ~ "' + title + '"').join(' | ') + '); limit 96;',
-  }, signal));
+  }, signal), 2);
   return replies.flatMap(reply => asList(reply).slice(0, 96)).filter(entry => safeLabel(entry?.name, 320)).map(entry => {
     const slug = entry.slug;
     const image = entry.cover?.image_id;
@@ -191,10 +204,11 @@ export async function suggestCovers(db, env, result, deadline, manual = false) {
   // Optional catalogues share time so that Wiki and Gemini still get a turn.
   const catalogueDeadline = started + Math.min(8000, Math.floor((deadline - started) / 2));
   // Keep the catalogue requests and their credentials limited to fixed hosts.
-  const igdbItems = Date.now() < catalogueDeadline
-    ? await igdb(titles, env, timeout(4000, catalogueDeadline)).catch(() => []) : [];
-  const steam = Date.now() < catalogueDeadline
-    ? await steamGrid(titles, env, timeout(8000, catalogueDeadline)).catch(() => []) : [];
+  // IGDB uses up to two concurrent calls and SteamGridDB up to four.
+  const [igdbItems, steam] = started < catalogueDeadline ? await Promise.all([
+    igdb(titles, env, timeout(4000, catalogueDeadline)).catch(() => []),
+    steamGrid(titles, env, timeout(8000, catalogueDeadline)).catch(() => []),
+  ]) : [[], []];
   const options = [];
   const fallback = [];
   for (const game of games) {

@@ -1,22 +1,30 @@
-import { ApiError, fail, failedCheck, json, object, parseJson, readBounded, securityHeaders } from './http.mjs';
+import { ApiError, fail, failedCheck, json, now, object, parseJson, readBounded, securityHeaders } from './http.mjs';
 import { challenge, getSession, login, logout, sessionMetadata, validateTransport } from './auth.mjs';
 import { collectionAction, listGamePage, listGames } from './collection.mjs';
 import { backupCover, coverStatuses, serveCover } from './covers.mjs';
 import { aiAction, aiActions } from './ai.mjs';
+import { aiLargeChunkFormat } from './uploads.mjs';
 
 const requestLimit = 65536;
 const uploadGroupLimit = 196608;
-const passiveActions = new Set(['backup-cover', 'backup-cover-status']);
+const uploadActionsByFormat = new Map([
+  ['rows', 'collection-upload-group'],
+  [aiLargeChunkFormat, 'ai-upload-chunk'],
+]);
+const coverActions = new Set(['backup-cover', 'backup-cover-status']);
+const collectionActions = new Set(['save', 'delete', 'migrate', 'replace', 'collection-upload-start',
+  'collection-upload-chunk', 'collection-upload-group', 'collection-upload-cancel', 'collection-upload-finish', 'collection-upload-commit']);
 
 async function postBody(request) {
   if ((request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
     fail(415, 'json_required');
   }
-  const limit = request.headers.get('X-Savepoint-Upload-Format') === 'rows' ? uploadGroupLimit : requestLimit;
+  const uploadAction = uploadActionsByFormat.get(request.headers.get('X-Savepoint-Upload-Format'));
+  const limit = uploadAction ? uploadGroupLimit : requestLimit;
   if (Number(request.headers.get('Content-Length')) > limit) fail(413, 'request_too_large');
   const bytes = await readBounded(request.body, limit);
   const body = parseJson(bytes, 'invalid_request_data', object);
-  if (bytes.byteLength > requestLimit && body.action !== 'collection-upload-group') fail(413, 'request_too_large');
+  if (bytes.byteLength > requestLimit && body.action !== uploadAction) fail(413, 'request_too_large');
   return body;
 }
 
@@ -25,7 +33,12 @@ function protectedError(request, action, error) {
   if (failedCheck(error)) error = new ApiError(401, ai ? 'ai_session_expired' : 'authentication_required', { authRequired: true });
   if (!(error instanceof ApiError)) {
     const databaseError = /\bD1_(?:ERROR|EXEC_ERROR|COLUMN_NOTFOUND)\b/i.test(String(error?.message));
-    console.warn('Savepoint API operation failed.', { source: databaseError ? 'd1' : 'application', ...(ai ? { action } : {}) });
+    const operation = /^[a-z0-9-]{1,48}$/.test(action) ? action : request.method.toLowerCase();
+    const requestId = request.headers.get('CF-Ray');
+    console.warn(JSON.stringify({ event: 'savepoint_api_error', operation,
+      source: databaseError ? 'd1' : 'application',
+      ...(/^[a-f0-9]{16}-[A-Z]{3}$/.test(requestId ?? '') ? { requestId } : {}),
+    }));
     const id = databaseError ? 'database_unavailable' : action === 'ai-cover-search' ? 'ai_cover_search_unavailable'
       : ai ? 'ai_service_unavailable' : 'server_error';
     error = new ApiError(ai || databaseError ? 503 : 500, id);
@@ -38,6 +51,7 @@ function protectedError(request, action, error) {
 }
 
 export async function onRequest(context) {
+  const requestReceivedAt = now();
   const { request, env } = context;
   const url = new URL(request.url);
   if (['/api', '/api/', '/api/index.php'].includes(url.pathname)) {
@@ -76,16 +90,16 @@ export async function onRequest(context) {
     const snapshot = () => paged ? listGamePage(db, after ?? '', version === null ? null : Number(version))
       : listGames(db).then(games => ({ games }));
     if (action === 'logout') {
-      const cookie = await logout(db, request);
-      return json(request, 200, { ok: true }, { 'Set-Cookie': cookie });
+      const { cookie, revoked } = await logout(db, request, body);
+      return json(request, 200, { ok: true, revoked }, cookie ? { 'Set-Cookie': cookie } : {});
     }
     const ai = aiActions.has(action);
-    const touch = !cover && !passive && !passiveActions.has(action)
-      && (!ai || ['ai-add', 'ai-duplicates-apply'].includes(action));
-    const session = await getSession(db, request, { touch, passive });
+    const touch = method === 'GET' ? !cover && !passive && !after
+      : collectionActions.has(action) || ['ai-add', 'ai-duplicates-apply'].includes(action);
+    const session = await getSession(db, request, { env, touch, passive });
     if (action === 'login') {
       const result = await login({ db, request, url, env, context, body, listGames: snapshot, previous: session });
-      return json(request, 200, { ok: true, ...result.games, session: sessionMetadata(result.session) },
+      return json(request, 200, { ok: true, ...result.games, session: { ...await sessionMetadata(result.session), requestReceivedAt } },
         { 'Set-Cookie': result.cookie });
     }
     if (!session) {
@@ -93,7 +107,7 @@ export async function onRequest(context) {
       fail(401, 'authentication_required', { authRequired: true, ...(cover || passive ? {} : { captcha: challenge(env, url) }) });
     }
     const bucket = env.COVERS;
-    if ((cover || passiveActions.has(action)) && !bucket) fail(503, 'configuration_incomplete');
+    if ((cover || coverActions.has(action)) && !bucket) fail(503, 'configuration_incomplete');
     if (cover) {
       const id = url.searchParams.getAll('cover').length === 1 ? url.searchParams.get('cover') : null;
       const versions = url.searchParams.getAll('v');
@@ -103,11 +117,11 @@ export async function onRequest(context) {
     let result;
     if (passive) result = {};
     else if (method === 'GET') result = await snapshot();
-    else if (action === 'backup-cover') result = await backupCover(db, bucket, body.id, url.hostname);
+    else if (action === 'backup-cover') result = await backupCover(db, bucket, body.id, url.hostname, env.COVER_BACKUP_ALLOWED_HOSTS);
     else if (action === 'backup-cover-status') result = await coverStatuses(db, bucket, body.ids);
     else if (ai) result = await aiAction(db, env, request, session, action, body);
     else result = await collectionAction(db, session, action, body, snapshot);
-    return json(request, 200, { ok: true, ...result, session: sessionMetadata(session) });
+    return json(request, 200, { ok: true, ...result, session: { ...await sessionMetadata(session), requestReceivedAt } });
   } catch (error) {
     return protectedError(request, action, error);
   }

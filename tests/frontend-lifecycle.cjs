@@ -436,6 +436,38 @@ async function main() {
     assert.equal(shared.local.get('savepoint-login-required-v1'),'1');
     console.log('PASS: two tabs cannot restore collection through a late shared session cookie after logout');
   }
+  {
+    const oldId='a'.repeat(64), newId='b'.repeat(64);
+    const loginKey='savepoint-browser-login-v1';
+    const shared={local:new Map([[loginKey,oldId]]),cookies:{value:'old-session'}};
+    const a=harness(false,shared),b=harness(false,shared);
+    for (const test of [a,b]) {
+      test.seed();
+      test.context.syntheticSession.logoutId=oldId;
+      vm.runInContext('applySessionMetadata(syntheticSession,sessionClock())',test.context);
+    }
+    const oldRead=b.context.apiRequest().catch(error=>error);
+    const first=a.context.performLogout();await flush();
+    b.listeners.storage({key:'savepoint-logout-pending-v1',newValue:'1'});
+    const follower=b.context.performLogout();
+    assert.equal(JSON.parse(a.requests[0].options.body).logoutId,oldId);
+    a.respond(0,200,{ok:true,revoked:true});await flush();
+    a.respond(1,401,{ok:false,authRequired:true,captcha:challenge});await first;
+    a.nodes.loginUsername.value='synthetic-user';a.nodes.loginPassword.value='synthetic-password';
+    a.nodes.loginButton.disabled=false;
+    vm.runInContext('captchaSolution="synthetic-token";',a.context);
+    const newer=a.context.submitLogin({preventDefault(){}});
+    a.respond(2,200,{ok:true,games:[game],session:{...a.context.syntheticSession,logoutId:newId}},'new-session');
+    await newer;
+    assert.equal(shared.local.get(loginKey),newId);
+    b.respond(0,200,{ok:true,games:[game]});await oldRead;await flush();
+    assert.equal(b.action(1),'GET','The delayed follower must not send logout for the new sign-in');
+    b.respond(1,200,{ok:true,games:[game],session:{...b.context.syntheticSession,logoutId:newId}});
+    await follower;
+    assert.equal(shared.cookies.value,'new-session');
+    assert.equal(b.state().authenticated,true);
+    console.log('PASS: a delayed logout follower preserves a newer explicit shared sign-in');
+  }
   for (const store of ['local','session']) {
     const persisted=new Map([['savepoint-login-required-v1','1']]);
     const test=harness(false,{[store]:persisted});
@@ -540,6 +572,48 @@ async function main() {
   }
   {
     const test=harness();test.seed();
+    const chunk={action:'ai-upload-chunk',uploadId:'a'.repeat(32),offset:0,data:'A'.repeat(174764)};
+    await assert.rejects(test.context.apiRequest('POST',chunk), /64 KiB/);
+    assert.equal(test.requests.length,0);
+    const negotiated=test.context.apiRequest('POST',chunk,0,{largeAiChunk:true});
+    assert.equal(test.requests[0].options.headers['X-Savepoint-Upload-Format'],'ai-large-chunk');
+    test.respond(0,200,{ok:true,offset:131072});await negotiated;
+    await assert.rejects(test.context.apiRequest('POST',{...chunk,action:'save'},0,{largeAiChunk:true}), /64 KiB/);
+    assert.equal(test.requests.length,1);
+    console.log('PASS: large photo request format is opt-in and does not increase other API limits');
+  }
+  {
+    const test=harness();test.seed();
+    const imported=test.import({size:41*1024*1024,text:async()=>assert.fail('Do not read oversized backup files')});
+    await imported.promise;
+    assert.equal(test.requests.length,0);assert.equal(test.confirms,0);
+    assert.match(test.alerts[0],/40 MiB/);
+    console.log('PASS: import rejects oversized backups before reading or parsing');
+  }
+  {
+    const test=harness();test.seed();
+    let activeWorker;
+    test.context.document.baseURI='https://example.invalid/';
+    test.context.Worker=class {
+      constructor(url) {
+        assert.match(url.pathname,/collection-transfer\.js$/);
+        activeWorker=this;
+      }
+      postMessage(file) { this.file=file; }
+      terminate() { this.stopped=true; }
+    };
+    const file={size:512*1024,text:async()=>assert.fail('Large files are parsed by the worker')};
+    const imported=test.import(file);await flush();
+    assert.equal(activeWorker.file,file);
+    const logout=test.context.performLogout();
+    assert.equal(activeWorker.stopped,true);
+    await imported.promise;
+    await finishLogout(test,logout);
+    assert.equal(test.confirms,0);
+    console.log('PASS: large backup parsing runs off-thread and terminates on logout');
+  }
+  {
+    const test=harness();test.seed();
     const imported=test.import({size:200,text:async()=>JSON.stringify([{...game,platform:[{}]}])});
     await imported.promise;
     assert.equal(test.requests.length,0);assert.equal(imported.target.value,'');assert.equal(test.confirms,0);
@@ -548,8 +622,10 @@ async function main() {
   }
   {
     const test=harness();test.seed();test.confirmResult=false;
-    const imported=test.import({size:2,text:async()=>'[]'});await imported.promise;
-    assert.equal(imported.target.value,'');assert.equal(test.requests.length,0);
+    const imported=test.import({size:2,text:async()=>'[]'});await flush();
+    assert.equal(test.action(0),'collection-version');
+    test.respond(0,200,{ok:true,collectionVersion:7});await imported.promise;
+    assert.equal(imported.target.value,'');assert.equal(test.requests.length,1);
     const bad=test.import({size:1,text:async()=>'{'});await bad.promise;
     assert.equal(bad.target.value,'');assert.match(test.alerts[0],/JSON/);
     console.log('PASS: cancelled/invalid import clears file input');
@@ -569,15 +645,18 @@ async function main() {
     `,test.context);
     const imported=test.import({size:Buffer.byteLength(data),text:async()=>data});
     await flush();
-    const start=JSON.parse(test.requests[0].options.body);
+    assert.equal(test.action(0),'collection-version');
+    test.respond(0,200,{ok:true,collectionVersion:7});await flush();
+    const start=JSON.parse(test.requests[1].options.body);
     assert.equal(start.action,'collection-upload-start');
     assert.equal(start.format,'rows');
     assert.equal(start.size,records.length);
-    test.respond(0,503,{ok:false,error:'Synthetic start response lost'});await flush();
-    assert.deepEqual(JSON.parse(test.requests[1].options.body),start,'A lost upload start reuses its known upload ID');
-    test.respond(1,200,{ok:true,uploadId:start.uploadId,offset:0});await flush();
+    assert.equal(start.expectedCollectionVersion,7);
+    test.respond(1,503,{ok:false,error:'Synthetic start response lost'});await flush();
+    assert.deepEqual(JSON.parse(test.requests[2].options.body),start,'A lost upload start reuses its known upload ID');
+    test.respond(2,200,{ok:true,uploadId:start.uploadId,offset:0});await flush();
     const restored=[];
-    let request=2,replayed=false;
+    let request=3,replayed=false;
     while(test.action(request)==='collection-upload-group'){
       const body=JSON.parse(test.requests[request].options.body);
       assert(body.games.length<=128);assert(Buffer.byteLength(test.requests[request].options.body)<65536);
@@ -591,9 +670,16 @@ async function main() {
       test.respond(request++,200,{ok:true,offset:restored.length});await flush();
     }
     assert.deepEqual(restored,records);
-    assert.equal(test.action(request),'collection-upload-finish');
+    assert.equal(test.action(request),'collection-upload-commit');
+    assert.equal(JSON.parse(test.requests[request].options.body).commitOnly,true);
     assert.equal(test.state().games.length,1,'Do not replace visible games until atomic finish');
-    test.respond(request,200,{ok:true,games:records,inserted:records.length});
+    test.respond(request++,503,{ok:false,error:'Synthetic finish response lost'});await flush();
+    assert.equal(test.action(request),'collection-upload-commit','Retry uses the original committed upload ID');
+    test.respond(request++,503,{ok:false,error:'Synthetic finish response still lost'});await flush();
+    assert.equal(test.action(request),'collection-upload-result','Use the commit receipt before reporting failure');
+    test.respond(request++,200,{ok:true,committed:true,inserted:records.length});await flush();
+    assert.equal(test.action(request),'GET');
+    test.respond(request,200,{ok:true,games:records});
     await imported.promise;
     assert.equal(test.state().games.length,records.length);
     console.log('PASS: a large Unicode collection skips full inline serialization, retries with stable IDs and commits atomically');
@@ -601,10 +687,17 @@ async function main() {
   {
     const test=harness();test.seed();const text=' '.repeat(70000)+JSON.stringify([game]);
     const imported=test.import({size:Buffer.byteLength(text),text:async()=>text});await flush();
-    assert.equal(test.action(0),'replace');assert(Buffer.byteLength(test.requests[0].options.body)<65536);
-    test.respond(0,200,{ok:true,games:[game]});await imported.promise;
+    assert.equal(test.action(0),'collection-version');
+    test.respond(0,200,{ok:true,collectionVersion:1});await flush();
+    const {uploadId,expectedCollectionVersion}=JSON.parse(test.requests[1].options.body);
+    assert.equal(expectedCollectionVersion,1);
+    test.respond(1,200,{ok:true,uploadId,offset:0});await flush();
+    assert.equal(test.action(2),'collection-upload-group');assert(Buffer.byteLength(test.requests[2].options.body)<65536);
+    test.respond(2,200,{ok:true,offset:1});await flush();
+    test.respond(3,200,{ok:true,committed:true,inserted:1});await flush();
+    test.respond(4,200,{ok:true,games:[game]});await imported.promise;
     assert.equal(imported.target.value,'');assert.equal(test.state().games.length,1);
-    console.log('PASS: whitespace-heavy file can import directly when compact request fits 64 KiB');
+    console.log('PASS: whitespace-heavy file is staged compactly with the confirmed version');
   }
   {
     const test=harness();test.seed();const reading=deferred();

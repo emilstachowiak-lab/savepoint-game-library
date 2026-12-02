@@ -216,8 +216,16 @@ export const messages = {
     "en": "This entry has changed. Refresh the collection and try again."
   },
   "collection_changed": {
-    "pl": "Kolekcja zmieniła się podczas pobierania. Spróbuj ponownie.",
-    "en": "The collection changed during loading. Try again."
+    "pl": "Kolekcja zmieniła się w trakcie operacji. Odśwież ją i spróbuj ponownie.",
+    "en": "The collection changed during the operation. Refresh it and try again."
+  },
+  "collection_refresh_required": {
+    "pl": "Kolekcja jest za duża do odczytu przez tę wersję aplikacji. Odśwież stronę.",
+    "en": "The collection is too large for this version of the app to load. Refresh the page."
+  },
+  "collection_import_too_large": {
+    "pl": "Kopia przekracza limit 10 000 wpisów lub 32 MiB zapisanych danych.",
+    "en": "The backup exceeds the limit of 10,000 entries or 32 MiB of stored data."
   },
   "collection_invalid_page": {
     "pl": "Nieprawidłowa strona kolekcji.",

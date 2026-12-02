@@ -31,15 +31,23 @@
 
   async function createScanner(games) {
     const input = games.map(({ id, revision, title }) => ({ id, revision, title }));
-    const source = './duplicate-candidates.mjs?v=20261127-scan';
+    const source = './duplicate-candidates.mjs?v=20261202';
     let worker;
     if (typeof Worker === 'function') {
       try { worker = new Worker(new URL(source, document.baseURI), { type: 'module' }); } catch {}
     }
     if (!worker) {
-      const { createCandidateScan, nextCandidatePage } = await import('./duplicate-candidates.mjs?v=20261127-scan');
+      const { createCandidateScan, nextCandidatePage } = await import(source);
       const scan = createCandidateScan(input);
-      return { next: async position => nextCandidatePage(scan, position), close() {} };
+      let closed = false;
+      return {
+        async next(position) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (closed) throw new Error('Duplicate scan stopped');
+          return nextCandidatePage(scan, position);
+        },
+        close() { closed = true; }
+      };
     }
 
     let request = null;
@@ -291,9 +299,15 @@
             view.local = { scanner, games, page: null };
           }
           const local = view.local;
-          page = local.page ?? await local.scanner.next(view.cursor);
-          if (!current(view)) return;
-          if (games !== options.getGames()) { clearProposals(view); return; }
+          page = local.page;
+          let position = view.cursor;
+          while (!page) {
+            const next = await local.scanner.next(position);
+            if (!current(view)) return;
+            if (games !== options.getGames()) { clearProposals(view); return; }
+            if (next.pairs.length || !next.next) page = next;
+            position = next.next;
+          }
           local.page = page;
           body.pairs = page.pairs;
         } else if (view.cursor) body.cursor = view.cursor;

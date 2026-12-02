@@ -167,14 +167,14 @@ for (const games of [[], fixtures.slice(0, 1), fixtures]) {
             renderCases++;
           }
 }
-// Replacing a collection while an active console disappears preserves the
-// original behavior for both the current render and the next input event.
+// The replacement render resets an active console that no longer exists.
 for (const harness of [oldRender,newRender]) {
   harness.render({search:'',platformFilter:'Xbox One',editionFilter:'',statusFilter:'',sort:'newest'});
   harness.context.games = fixtures.filter(game => game.platform === 'Custom & Console');
   harness.render();
 }
-assert.deepEqual(newRender.snapshot(), oldRender.snapshot());
+assert.equal(newRender.nodes.platformFilter.value,'');
+assert.equal(newRender.nodes.count.textContent,'1 GRA');
 oldRender.render(); newRender.render();
 assert.deepEqual(newRender.snapshot(), oldRender.snapshot());
 const cachedBaseline = before.includes('function getCollectionMetadata()');

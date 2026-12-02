@@ -12,6 +12,7 @@ node_modules/
 *.local.php
 /private/
 /backups/
+/.savepoint-backups/
 savepoint-kolekcja*.json
 savepoint-stara-kolekcja*.json
 *.img

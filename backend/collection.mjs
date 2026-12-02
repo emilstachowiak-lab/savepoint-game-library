@@ -1,10 +1,11 @@
 import {
-  check, encoder, fail, failedCheck, isGameId, isRevision, now, object, parseJson,
+  ApiError, check, encoder, fail, failedCheck, isGameId, isRevision, now, object, parseJson,
   rows, sha256, sql, validText,
 } from './http.mjs';
 import { sessionGuard } from './auth.mjs';
 import {
-  collectionBytes, isRowUpload, uploadAppend, uploadCancel, uploadRowGroup, uploadStart, uploadState,
+  collectionBytes, collectionReceiptSeconds, collectionRowLimit, collectionStageBytes, isRowUpload,
+  uploadAppend, uploadCancel, uploadRowGroup, uploadStart, uploadState,
 } from './uploads.mjs';
 
 const columns = ['id', 'title', 'platform', 'edition', 'cover_url', 'status', 'created_at'];
@@ -66,15 +67,35 @@ export function publicGame(row) {
   };
 }
 
-export const listGames = async db => (await rows(db.prepare('SELECT * FROM games'))).map(publicGame);
+const readVersion = 'SELECT version FROM collection_revision WHERE key = 1';
+const collectionVersion = async db => (await db.prepare(readVersion).first()).version;
+const versionMatches = version => Number.isSafeInteger(version) && version >= 0;
+const guardVersion = (db, version) => check(db, `EXISTS(${readVersion} AND version = ?)`, version);
+const textBytes = ['title', 'platform', 'cover_url', 'edition', 'status']
+  .map(field => `length(CAST(${field} AS BLOB))`).join(' + ');
+const rowBytes = `256 + ${textBytes}`;
+const maxLegacyBytes = 20 * 1024 * 1024;
+const publicColumns = [...columns, 'revision'];
+const fullCollectionQuery = `WITH collection_size AS (
+    SELECT count(*) AS game_count, COALESCE(sum(${rowBytes}), 0) AS bytes FROM games
+  )
+  SELECT ${publicColumns.join(',')} FROM games
+    WHERE (SELECT game_count <= ?1 AND bytes <= ?2 FROM collection_size)
+  UNION ALL
+  SELECT ${publicColumns.map(() => 'NULL').join(',')} FROM collection_size WHERE game_count > ?1 OR bytes > ?2`;
+
+export async function listGames(db) {
+  const games = await rows(sql(db, fullCollectionQuery, collectionRowLimit, maxLegacyBytes));
+  if (games[0]?.id === null) fail(409, 'collection_refresh_required');
+  return games.map(publicGame);
+}
 const pageSize = 256;
 const pageBytes = 512 * 1024;
 
 // Limit both row count and content bytes before reading the query response.
 // The first row beyond a limit is a continuation marker, not part of the page.
 const pageQuery = `WITH candidates AS (
-    SELECT *, 256 + length(CAST(title AS BLOB)) + length(CAST(platform AS BLOB))
-      + length(CAST(cover_url AS BLOB)) + length(CAST(edition AS BLOB)) + length(CAST(status AS BLOB)) AS bytes
+    SELECT *, ${rowBytes} AS bytes
     FROM games WHERE id > ? COLLATE NOCASE ORDER BY id COLLATE NOCASE LIMIT ?
   ), cumulative AS (
     SELECT *, sum(bytes) OVER (ORDER BY id COLLATE NOCASE ROWS UNBOUNDED PRECEDING) AS page_bytes
@@ -83,11 +104,11 @@ const pageQuery = `WITH candidates AS (
   SELECT * FROM cumulative WHERE page_bytes - bytes <= ? ORDER BY id COLLATE NOCASE`;
 
 export async function listGamePage(db, after = '', expectedVersion = null) {
-  if (after && (!isGameId(after) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0)) {
+  if (after && (!isGameId(after) || !versionMatches(expectedVersion))) {
     fail(400, 'collection_invalid_page');
   }
   const [state, page] = await db.batch([
-    db.prepare('SELECT version FROM collection_revision WHERE key = 1'),
+    db.prepare(readVersion),
     sql(db, pageQuery, after, pageSize + 1, pageBytes),
   ]);
   const collectionVersion = state.results[0].version;
@@ -187,15 +208,17 @@ const fields = columns.map((_, index) => `json_extract(value, '$[${index}]')`).j
 const matches = columns.map(key => `games.${key} = excluded.${key} COLLATE BINARY`).join(' AND ');
 const readFullCollection = async db => ({ games: await listGames(db) });
 
-export async function insertGames(db, session, games, mode, uploadId = null, conflict = 'collection_import_conflict') {
+export async function insertGames(db, session, games, mode, {
+  uploadId = null, conflict = 'collection_import_conflict', expectedVersion = null, delta = false,
+} = {}) {
   const commands = [sessionGuard(db, session)];
   const inserts = [];
   if (uploadId) {
     commands.push(check(db, `EXISTS(SELECT 1 FROM uploads WHERE id = ? AND owner = ?
-        AND state = 'uploading' AND offset = size AND expires > ?)`, uploadId, session.token, now()));
+        AND kind = 'collection' AND state = 'uploading' AND offset = size AND expires > ?)`, uploadId, session.token, now()));
     commands.push(sql(db, 'UPDATE uploads SET inserted = 0 WHERE id = ?', uploadId));
   }
-  if (mode === 'replace') commands.push(db.prepare('DELETE FROM games'));
+  if (mode === 'replace') commands.push(guardVersion(db, expectedVersion), db.prepare('DELETE FROM games'));
 
   for (const data of groups(games)) {
     commands.push(sql(db, `INSERT INTO games(${columns.join(',')})
@@ -206,17 +229,20 @@ export async function insertGames(db, session, games, mode, uploadId = null, con
     if (uploadId) commands.push(sql(db, 'UPDATE uploads SET inserted = inserted + changes() WHERE id = ?', uploadId));
   }
   if (uploadId) {
-    commands.push(sql(db, "UPDATE uploads SET state = 'done' WHERE id = ?", uploadId),
+    commands.push(sql(db, "UPDATE uploads SET state = 'done', expires = ? WHERE id = ?", now() + collectionReceiptSeconds, uploadId),
       sql(db, 'DELETE FROM upload_chunks WHERE upload_id = ?', uploadId));
   }
+  if (delta) commands.push(sql(db, 'SELECT * FROM games WHERE id IN (SELECT value FROM json_each(?))',
+    JSON.stringify(games.map(game => game.id))));
   try {
     const result = await db.batch(commands);
-    return inserts.reduce((count, index) => count + result[index].results[0].inserted, 0);
+    const inserted = inserts.reduce((count, index) => count + result[index].results[0].inserted, 0);
+    return { inserted, ...(delta ? { addedGames: result.at(-1).results.map(publicGame) } : {}) };
   } catch (error) {
     if (String(error?.message).includes('NOT NULL constraint failed: games.revision')) fail(409, conflict);
-    if (uploadId && failedCheck(error)) {
-      const state = await uploadState(db, session, 'collection', uploadId);
-      if (state.state === 'done') return state.inserted;
+    if (!uploadId && mode === 'replace' && failedCheck(error)) {
+      await sessionGuard(db, session).run();
+      fail(409, 'collection_changed');
     }
     throw error;
   }
@@ -225,29 +251,59 @@ export async function insertGames(db, session, games, mode, uploadId = null, con
 async function finishRowUpload(db, session, state) {
   const conflict = 'collection_import_conflict';
   if (state.offset !== state.size) fail(409, 'collection_upload_offset');
+  if (state.size > collectionRowLimit || state.total_staged_bytes > collectionStageBytes) {
+    fail(413, 'collection_import_too_large');
+  }
   const selected = 'FROM upload_chunks, json_each(upload_chunks.data) WHERE upload_id = ?';
   const mode = state.mode.slice(5);
   const commands = [
     sessionGuard(db, session),
     check(db, `EXISTS(SELECT 1 FROM uploads WHERE id = ? AND owner = ?
-      AND state = 'uploading' AND offset = size AND expires > ?)`, state.id, session.token, now()),
-    check(db, `NOT EXISTS(SELECT 1 ${selected} GROUP BY json_extract(value, '$[0]') COLLATE NOCASE HAVING count(*) > 1)`, state.id),
+      AND kind = 'collection' AND state = 'uploading' AND offset = size AND expires > ?)`, state.id, session.token, now()),
   ];
+  if (mode === 'replace') commands.push(guardVersion(db, state.expected_collection_version));
+  commands.push(check(db, `NOT EXISTS(SELECT 1 ${selected} GROUP BY json_extract(value, '$[0]') COLLATE NOCASE HAVING count(*) > 1)`, state.id));
   if (mode === 'replace') commands.push(db.prepare('DELETE FROM games'));
   commands.push(sql(db, `INSERT INTO games(${columns.join(',')}) SELECT ${fields} ${selected}
     ON CONFLICT(id) DO UPDATE SET revision = NULL WHERE NOT (${matches})`, state.id),
-  sql(db, "UPDATE uploads SET inserted = changes(), state = 'done' WHERE id = ?", state.id),
+  sql(db, "UPDATE uploads SET inserted = changes(), state = 'done', expires = ? WHERE id = ?",
+    now() + collectionReceiptSeconds, state.id),
   sql(db, 'DELETE FROM upload_chunks WHERE upload_id = ?', state.id),
   sql(db, 'SELECT inserted FROM uploads WHERE id = ?', state.id));
   try {
     return (await db.batch(commands)).at(-1).results[0].inserted;
   } catch (error) {
     if (String(error?.message).includes('NOT NULL constraint failed: games.revision')) fail(409, conflict);
-    if (!failedCheck(error)) throw error;
-    await sessionGuard(db, session).run();
-    const current = await uploadState(db, session, 'collection', state.id);
-    if (current.state === 'done') return current.inserted;
-    fail(409, conflict);
+    throw error;
+  }
+}
+
+async function finishCollectionUpload(db, session, state) {
+  const expectedVersion = state.expected_collection_version;
+  const replacing = state.mode === 'replace' || state.mode === 'rows:replace';
+  try {
+    // Older in-progress replacements have no trustworthy starting revision.
+    if (replacing && !versionMatches(expectedVersion)) fail(409, 'collection_changed');
+    if (isRowUpload(state.mode)) return await finishRowUpload(db, session, state);
+    const bytes = await collectionBytes(db, state);
+    const games = await importRows(parseJson(bytes, 'invalid_game_collection', Array.isArray, 422));
+    const { inserted } = await insertGames(db, session, games, state.mode, { uploadId: state.id, expectedVersion });
+    return inserted;
+  } catch (failure) {
+    const latest = await uploadState(db, session, 'collection', state.id).catch(() => null);
+    if (latest?.state === 'done') return latest.inserted;
+
+    let error = failure;
+    if (failedCheck(error)) {
+      await sessionGuard(db, session).run();
+      if (!latest) fail(409, 'collection_upload_missing');
+      const changed = replacing && await collectionVersion(db) !== expectedVersion;
+      error = new ApiError(409, changed ? 'collection_changed' : 'collection_import_conflict');
+    }
+    if ([413, 422].includes(error?.status) || ['collection_changed', 'collection_import_conflict'].includes(error?.id)) {
+      await uploadCancel(db, session, 'collection', state.id).catch(() => {});
+    }
+    throw error;
   }
 }
 
@@ -257,9 +313,15 @@ export async function collectionAction(db, session, action, body, snapshot = () 
     case 'delete': return deleteGame(db, session, body, snapshot);
     case 'migrate':
     case 'replace': {
-      const inserted = await insertGames(db, session, await importRows(body.games), action);
+      let expectedVersion = null;
+      if (action === 'replace') {
+        expectedVersion = body.expectedCollectionVersion === undefined ? await collectionVersion(db) : body.expectedCollectionVersion;
+        if (!versionMatches(expectedVersion)) fail(422, 'invalid_game_collection');
+      }
+      const { inserted } = await insertGames(db, session, await importRows(body.games), action, { expectedVersion });
       return { inserted, ...await snapshot() };
     }
+    case 'collection-version': return { collectionVersion: await collectionVersion(db) };
     case 'collection-upload-start': return uploadStart(db, session, 'collection', body);
     case 'collection-upload-chunk': return uploadAppend(db, session, 'collection', body);
     case 'collection-upload-group': {
@@ -270,28 +332,16 @@ export async function collectionAction(db, session, action, body, snapshot = () 
         JSON.stringify(games.map(game => columns.map(key => game[key]))));
     }
     case 'collection-upload-cancel': return uploadCancel(db, session, 'collection', body.uploadId);
-    case 'collection-upload-finish': {
+    case 'collection-upload-result': {
       const state = await uploadState(db, session, 'collection', body.uploadId);
-      if (state.state === 'done') return { inserted: state.inserted, ...await snapshot() };
-      let inserted;
-      try {
-        if (isRowUpload(state.mode)) inserted = await finishRowUpload(db, session, state);
-        else {
-          const bytes = await collectionBytes(db, state);
-          const games = await importRows(parseJson(bytes, 'invalid_game_collection', Array.isArray, 422));
-          inserted = await insertGames(db, session, games, state.mode, state.id);
-        }
-      } catch (error) {
-        const latest = await uploadState(db, session, 'collection', body.uploadId).catch(() => null);
-        if (latest?.state === 'done') inserted = latest.inserted;
-        else {
-          if (error.status === 422 || error.id === 'collection_import_conflict') {
-            await uploadCancel(db, session, 'collection', state.id);
-          }
-          throw error;
-        }
-      }
-      return { inserted, ...await snapshot() };
+      return state.state === 'done' ? { committed: true, inserted: state.inserted } : { committed: false };
+    }
+    case 'collection-upload-finish':
+    case 'collection-upload-commit': {
+      const state = await uploadState(db, session, 'collection', body.uploadId, { countStagedBytes: true });
+      const inserted = state.state === 'done' ? state.inserted : await finishCollectionUpload(db, session, state);
+      return action === 'collection-upload-commit' || body.commitOnly === true
+        ? { committed: true, inserted } : { inserted, ...await snapshot() };
     }
     default: return fail(400, 'unknown_action');
   }

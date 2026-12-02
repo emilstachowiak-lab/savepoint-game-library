@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { collectionAction, importRows, listGamePage, saveGame } from '../backend/collection.mjs';
+import { collectionAction, importRows, listGamePage, listGames, saveGame } from '../backend/collection.mjs';
 import { now } from '../backend/http.mjs';
+import { collectionStageBytes } from '../backend/uploads.mjs';
 import { d1Fixture } from './sqlite-d1.mjs';
 
 const { db, sqlite } = d1Fixture();
 const session = { token: 'synthetic-collection-session' };
-sqlite.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(session.token, now(), now());
+sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)')
+  .run(session.token, now(), now());
 const original = { id: 'original', title: 'Original game', platform: 'PC', createdAt: 1 };
 await saveGame(db, session, { game: original, delta: true });
 
@@ -33,8 +35,12 @@ while (offset < source.length) {
   offset = response.offset;
 }
 assert.deepEqual((await listGamePage(db)).games.map(game => game.id), [original.id]);
+const receipt = await collectionAction(db, session, 'collection-upload-commit', { uploadId: upload },
+  () => { throw new Error('Commit receipt must not read the collection'); });
+assert.deepEqual(receipt, { committed: true, inserted: source.length });
+assert.deepEqual(await call('collection-upload-result', { uploadId: upload }), receipt);
+assert(sqlite.prepare('SELECT expires FROM uploads WHERE id = ?').get(upload).expires >= now() + 599);
 const restored = await finish(upload);
-assert.equal(restored.inserted, source.length);
 assert.equal((await finish(upload)).inserted, source.length, 'The committed result is replay-safe');
 assert.equal(sqlite.prepare('SELECT count(*) AS n FROM games').get().n, source.length);
 assert.equal(sqlite.prepare('SELECT count(*) AS n FROM upload_chunks').get().n, 0);
@@ -75,3 +81,37 @@ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM uploads WHERE id = ?').ge
 const leaseExpiry = sqlite.prepare('SELECT expires FROM uploads WHERE id = ?').get(replacement).expires;
 assert(leaseExpiry > now() && leaseExpiry <= now() + 120);
 console.log('PASS: legacy identities are repeatable, malformed platforms fail, and abandoned uploads can be superseded.');
+
+const conflictUpload = 'e'.repeat(32);
+const { collectionVersion } = await call('collection-version', {});
+await start(conflictUpload, 1, { expectedCollectionVersion: collectionVersion });
+assert.deepEqual(await call('collection-upload-result', { uploadId: conflictUpload }), { committed: false });
+await stage(conflictUpload, 0, [{ ...original, id: 'later-import' }]);
+await saveGame(db, session, { game: { ...original, id: 'parallel-addition' }, delta: true });
+await assert.rejects(finish(conflictUpload), { status: 409, id: 'collection_changed' });
+await assert.rejects(start('f'.repeat(32), 0, { expectedCollectionVersion: collectionVersion }),
+  { status: 409, id: 'collection_changed' });
+assert.equal(sqlite.prepare("SELECT count(*) AS n FROM games WHERE id = 'parallel-addition'").get().n, 1);
+assert.equal(sqlite.prepare("SELECT count(*) AS n FROM games WHERE id = 'later-import'").get().n, 0);
+
+const large = '1'.repeat(32);
+await assert.rejects(start(large, 10001), { status: 413, id: 'collection_import_too_large' });
+await start(large, 1);
+sqlite.prepare('UPDATE uploads SET staged_bytes = ? WHERE id = ?').run(collectionStageBytes - 1, large);
+await assert.rejects(stage(large, 0, [{ ...original, id: 'too-large' }]), { status: 413, id: 'collection_import_too_large' });
+assert.equal(sqlite.prepare('SELECT offset FROM uploads WHERE id = ?').get(large).offset, 0);
+assert.equal(sqlite.prepare('SELECT count(*) AS n FROM upload_chunks WHERE upload_id = ?').get(large).n, 0);
+assert.equal((await listGames(db)).length, source.length + 2, 'Legacy requests can still load supported collections');
+sqlite.prepare("UPDATE games SET cover_url = ? WHERE id LIKE 'test-03%'").run(longCover);
+await assert.rejects(listGames(db), { status: 409, id: 'collection_refresh_required' });
+assert((await listGamePage(db)).games.length > 0, 'Paged requests remain available for larger collections');
+console.log('PASS: replace rejects concurrent writes, import bounds are enforced, and large collections remain readable in pages.');
+
+const binary = Buffer.from(JSON.stringify([{ ...original, id: 'legacy-binary' }]));
+const { uploadId: binaryId } = await call('collection-upload-start', { mode: 'replace', size: binary.length });
+await call('collection-upload-chunk', { uploadId: binaryId, offset: 0, data: binary.toString('base64') });
+const legacyReply = await finish(binaryId);
+assert.equal(legacyReply.inserted, 1);
+assert.deepEqual(legacyReply.games.map(game => game.id), ['legacy-binary']);
+assert.deepEqual(await call('collection-upload-result', { uploadId: binaryId }), { committed: true, inserted: 1 });
+console.log('PASS: the pre-existing binary replace protocol still works and records an idempotent result.');

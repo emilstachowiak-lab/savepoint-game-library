@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { getSession } from '../backend/auth.mjs';
+import { configuredPasswordHash, getSession, logout, sessionMetadata } from '../backend/auth.mjs';
 import { now, sha256 } from '../backend/http.mjs';
 import { notifyLogin } from '../backend/login-notification.mjs';
 import { SmtpError } from '../backend/smtp.mjs';
+import { onRequest } from '../backend/worker.mjs';
 import { d1Fixture } from './sqlite-d1.mjs';
 
 const { db, sqlite } = d1Fixture();
-const insert = sqlite.prepare('INSERT INTO sessions VALUES (?, ?, ?)');
+const insert = sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)');
 const existingCookies = ['a'.repeat(64), 'b'.repeat(64)];
 for (const cookie of existingCookies) insert.run(await sha256(cookie), now(), now());
 const requestFor = cookie => new Request('https://savepoint.example/api/games.php?session=1', {
@@ -21,6 +22,44 @@ for (let count = 0; count < 31; count++) {
 }
 await assert.rejects(getSession(db, requestFor(existingCookies[0]), { passive: true }), { status: 429 });
 assert.ok(await getSession(db, requestFor(existingCookies[1]), { passive: true }));
+
+const salt = '1'.repeat(48);
+const legacy = { APP_USERNAME: 'example-user', APP_PASSWORD_SALT: salt, APP_PASSWORD_HASH: 'a'.repeat(64) };
+const existing = await getSession(db, requestFor(existingCookies[1]), { env: legacy });
+assert.ok(existing, 'A pre-migration session can be adopted by the current account');
+const { logoutId: oldLogoutId } = await sessionMetadata(existing);
+const password = 'isolated test password';
+const current = { ...legacy, DB: db, APP_PASSWORD_HASH: await configuredPasswordHash(password, salt),
+  TURNSTILE_SITE_KEY: 'synthetic-site', TURNSTILE_SECRET_KEY: 'synthetic-secret' };
+assert.equal(await getSession(db, requestFor(existingCookies[1]), { env: current }), null);
+assert.equal(await getSession(db, requestFor(existingCookies[1]), { env: legacy }), null, 'Older code configuration stays retired');
+
+const captchaFetch = globalThis.fetch;
+const site = 'https://savepoint.example';
+const callWorkerLogin = username => onRequest({
+  request: new Request(site + '/api/games.php', { method: 'POST', headers: {
+    Origin: site, 'Content-Type': 'application/json', 'X-Savepoint-Collection': 'paged',
+  }, body: JSON.stringify({ action: 'login', username, password, captcha: { token: 'fixture' } }) }),
+  env: current,
+  waitUntil: promise => { void promise; },
+});
+try {
+  globalThis.fetch = async () => Response.json({ success: true, hostname: 'savepoint.example', action: 'login' });
+  assert.equal((await callWorkerLogin('different-user')).status, 401);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM rate_limits WHERE bucket LIKE 'account:%'").get().n, 0);
+  const result = await callWorkerLogin(current.APP_USERNAME);
+  assert.equal(result.status, 200);
+  const { session } = await result.json();
+  assert.ok(session.serverNow >= session.requestReceivedAt);
+  const newCookie = /^[^=]+=([a-f0-9]+);/.exec(result.headers.get('Set-Cookie'))[1];
+  const newRequest = requestFor(newCookie);
+  assert.ok(await getSession(db, newRequest, { env: current }));
+  assert.deepEqual(await logout(db, newRequest, { logoutId: oldLogoutId }), { revoked: false });
+  assert.deepEqual(await logout(db, newRequest, { logoutId: session.logoutId }), { revoked: true });
+  assert.equal(await getSession(db, newRequest, { env: current }), null);
+} finally {
+  globalThis.fetch = captchaFetch;
+}
 sqlite.close();
 
 const mail = { MAIL_FROM: 'from@example.org', MAIL_TO: 'to@example.org' };

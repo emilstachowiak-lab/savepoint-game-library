@@ -2,9 +2,13 @@
 let importPending = null;
 let collectionUpload = null;
 let previousCollectionUpload = null;
+const MAX_COLLECTION_FILE_BYTES = 40 * 1024 * 1024;
+const MAX_COLLECTION_IMPORT_ROWS = 10000;
+const WORKER_IMPORT_THRESHOLD = 512 * 1024;
 
 function clearCollectionImport() {
   $('importFile').value = '';
+  importPending?.cancelRead?.();
   importPending = null;
   collectionUpload = null;
   previousCollectionUpload = null;
@@ -19,7 +23,15 @@ function platformListForStorage(platforms) {
   return Array.from(spaced).length <= 400 ? spaced : platforms.join(',');
 }
 
+function tooManyImportedGames() {
+  return uiError('Kopia kolekcji może zawierać najwyżej 10 000 gier.',
+    'A collection backup can contain at most 10,000 games.');
+}
+
 function normalizeImportedGames(records) {
+  if (Array.isArray(records) && records.length > MAX_COLLECTION_IMPORT_ROWS) {
+    throw tooManyImportedGames();
+  }
   if (!Array.isArray(records) || records.some(game => !game || typeof game.title !== 'string'
       || !game.title.trim() || Array.from(game.title.trim()).length > 255
       || (typeof game.platform !== 'string' && (!Array.isArray(game.platform)
@@ -33,13 +45,42 @@ function normalizeImportedGames(records) {
   }));
 }
 
+async function readCollectionFile(file, pending) {
+  const parse = async () => JSON.parse(await file.text());
+  if (file.size < WORKER_IMPORT_THRESHOLD || typeof Worker !== 'function') return parse();
+  let worker;
+  try { worker = new Worker(new URL('collection-transfer.js?v=20261202', document.baseURI)); }
+  catch { return parse(); }
+  return new Promise((resolve, reject) => {
+    function finish(read) {
+      if (!pending.cancelRead) return;
+      pending.cancelRead = null;
+      worker.terminate();
+      read();
+    }
+    pending.cancelRead = () => finish(() => reject(staleSessionError()));
+    worker.onmessage = ({ data }) => finish(() => {
+      if (data.tooMany) reject(tooManyImportedGames());
+      else if (data.invalid) reject(new Error('Invalid collection JSON'));
+      else resolve(data.records);
+    });
+    worker.onerror = worker.onmessageerror = () => finish(() => parse().then(resolve, reject));
+    try { worker.postMessage(file); }
+    catch { finish(() => parse().then(resolve, reject)); }
+  });
+}
+
+function uncertainCollectionTransfer(error) {
+  return error.timeout || error instanceof TypeError || error.status === 200
+    || error.status === 408 || error.status >= 500 || error.payload?.code === 'collection_upload_uncertain';
+}
+
 // Retry only when the response was lost or the server was temporarily
 // unavailable. Chunks and the final action support replay with the same ID.
 async function sendCollectionPart(body, generation) {
   try { return await apiRequest('POST', body, generation); }
   catch (error) {
-    if (ignoredSessionError(error)
-        || !(error.timeout || error instanceof TypeError || [502, 503, 504].includes(error.status))) throw error;
+    if (ignoredSessionError(error) || !uncertainCollectionTransfer(error)) throw error;
     return apiRequest('POST', body, generation);
   }
 }
@@ -70,20 +111,21 @@ function* collectionGroups(collection, encoder) {
   if (group.length) yield group;
 }
 
-// Stage large JSON backups in normalized groups for one final transaction.
-async function submitCollectionTransfer(mode, records, generation, normalize = true) {
+// A replace always stages against the version presented at confirmation.
+async function submitCollectionTransfer(mode, records, generation, normalize = true, expectedCollectionVersion) {
   const collection = normalize ? normalizeImportedGames(records) : records;
   const encoder = new TextEncoder();
   const singleRequest = { action: mode, games: collection };
-  if (fitsCollectionRequest(singleRequest, encoder)) {
+  if (mode === 'migrate' && fitsCollectionRequest(singleRequest, encoder)) {
     return apiRequest('POST', singleRequest, generation);
   }
-  const transfer = { id: crypto.randomUUID().replaceAll('-', ''), generation };
+  const transfer = { id: crypto.randomUUID().replaceAll('-', ''), generation, finishing: false };
   const previous = previousCollectionUpload;
   collectionUpload = transfer;
   try {
     const start = await sendCollectionPart({ action: 'collection-upload-start', uploadId: transfer.id, mode,
       size: collection.length, format: 'rows',
+      ...(mode === 'replace' ? { expectedCollectionVersion } : {}),
       ...(previous?.generation === generation && previous.id !== transfer.id ? { supersedes: previous.id } : {}),
     }, generation);
     if (typeof start.uploadId !== 'string' || !start.uploadId || start.offset !== 0) {
@@ -99,14 +141,34 @@ async function submitCollectionTransfer(mode, records, generation, normalize = t
         throw uiError('Zapis przesyłanej kolekcji został przerwany.', 'The collection upload was interrupted.');
       }
     }
-    return await sendCollectionPart({ action: 'collection-upload-finish', uploadId }, generation);
+    transfer.finishing = true;
+    let result;
+    try {
+      result = await sendCollectionPart({ action: 'collection-upload-commit', uploadId, commitOnly: true }, generation);
+    } catch (error) {
+      if (ignoredSessionError(error) || !uncertainCollectionTransfer(error)) throw error;
+      result = await apiRequest('POST', { action: 'collection-upload-result', uploadId }, generation)
+        .catch(statusError => { if (ignoredSessionError(statusError)) throw statusError; });
+    }
+    if (result?.committed !== true || !Number.isSafeInteger(result.inserted)) {
+      await apiRequest('GET', undefined, generation, { reloadCollection: true }).catch(() => {});
+      throw uiError('Nie udało się potwierdzić importu. Sprawdź aktualną kolekcję przed ponowieniem.',
+        'Could not confirm the import. Check your current collection before retrying.');
+    }
+    try { await apiRequest('GET', undefined, generation, { reloadCollection: true }); }
+    catch (error) {
+      if (ignoredSessionError(error)) throw error;
+      throw uiError('Kolekcja została zapisana. Odśwież stronę, aby wczytać zapisane dane.',
+        'The collection was saved. Reload the page to load the saved data.');
+    }
+    return result;
   } catch (error) {
     if (!ignoredSessionError(error) && generation === sessionGeneration) {
-      // Cancel unfinished staging and reload the database view if the commit
-      // result is unknown.
       previousCollectionUpload = transfer;
-      void apiRequest('POST', { action: 'collection-upload-cancel', uploadId: transfer.id }, generation).catch(() => {});
-      if (error.payload?.code === 'collection_upload_uncertain' || error.timeout || error instanceof TypeError) {
+      if (!transfer.finishing || error.payload?.code === 'collection_changed') {
+        void apiRequest('POST', { action: 'collection-upload-cancel', uploadId: transfer.id }, generation).catch(() => {});
+      }
+      if (error.payload?.code === 'collection_changed') {
         await apiRequest('GET', undefined, generation, { reloadCollection: true }).catch(() => {});
       }
     }
@@ -128,7 +190,8 @@ function downloadCollectionJson(contents, filename) {
 
 function initializeCollectionTransfer() {
   addEventListener('pagehide', event => {
-    if (event.persisted || !collectionUpload || collectionUpload.generation !== sessionGeneration) return;
+    if (event.persisted || !collectionUpload || collectionUpload.finishing
+        || collectionUpload.generation !== sessionGeneration) return;
     void fetch(API_URL, { method: 'POST', credentials: 'same-origin', keepalive: true,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'collection-upload-cancel', uploadId: collectionUpload.id }),
@@ -180,21 +243,30 @@ function initializeCollectionTransfer() {
     try {
       await ensurePrivateSessionReady(generation);
       ensureCurrentSession(generation);
+      if (file.size > MAX_COLLECTION_FILE_BYTES) {
+        throw uiError('Plik kopii kolekcji nie może przekraczać 40 MiB.',
+          'A collection backup file cannot exceed 40 MiB.');
+      }
       let imported;
-      try { imported = JSON.parse(await file.text()); }
-      catch {
+      try { imported = await readCollectionFile(file, pending); }
+      catch (error) {
+        if (ignoredSessionError(error) || error?.englishMessage) throw error;
         throw uiError('Nie udało się odczytać pliku JSON. Wybierz poprawny eksport Savepoint.',
           'Could not read the JSON file. Choose a valid Savepoint export.');
       }
       ensureCurrentSession(generation);
       await ensurePrivateSessionReady(generation);
       const collection = normalizeImportedGames(imported);
+      const { collectionVersion } = await apiRequest('POST', { action: 'collection-version' }, generation);
+      if (!Number.isSafeInteger(collectionVersion) || collectionVersion < 0) {
+        throw uiError('Nie udało się odczytać bieżącej wersji kolekcji.', 'Could not read the current collection version.');
+      }
       const count = collection.length;
       const unit = count === 1 ? 'game' : 'games';
       if (confirm(uiText(`Zaimportować ${count} gier? Obecna kolekcja zostanie zastąpiona.`,
         `Import ${count} ${unit}? This will replace your current collection.`))) {
         ensureCurrentSession(generation);
-        await submitCollectionTransfer('replace', collection, generation, false);
+        await submitCollectionTransfer('replace', collection, generation, false, collectionVersion);
         ensureCurrentSession(generation);
         notify('Kolekcja zaimportowana do bazy danych', 'Collection imported into the database');
       }
@@ -207,5 +279,18 @@ function initializeCollectionTransfer() {
         importPending = null;
       }
     }
+  };
+}
+
+if (typeof WorkerGlobalScope === 'function' && globalThis instanceof WorkerGlobalScope) {
+  globalThis.onmessage = async ({ data: file }) => {
+    try {
+      const records = JSON.parse(await file.text());
+      if (!Array.isArray(records)) globalThis.postMessage({ records: null });
+      else if (records.length > MAX_COLLECTION_IMPORT_ROWS) globalThis.postMessage({ tooMany: true });
+      else globalThis.postMessage({
+        records: records.map(record => record && typeof record === 'object' ? backupGame(record) : null),
+      });
+    } catch { globalThis.postMessage({ invalid: true }); }
   };
 }

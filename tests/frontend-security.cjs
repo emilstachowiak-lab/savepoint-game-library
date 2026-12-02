@@ -67,7 +67,11 @@ function createSubmitContext(overrides = {}) {
     logoutPending: false,
     freshLoginRequired: false,
     FRESH_LOGIN_REQUIRED_KEY: 'synthetic-login-required-key',
+    BROWSER_LOGIN_KEY: 'synthetic-browser-login-key',
     storeFlag() {},
+    setStorageValue() {},
+    withBrowserAuthLock: callback => callback(),
+    validLogoutId: value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value),
     ensureCurrentSession() {},
     ignoredSessionError: error => Boolean(error?.staleSession || error?.sessionExpired),
     apiRequest: (method, body) => {
