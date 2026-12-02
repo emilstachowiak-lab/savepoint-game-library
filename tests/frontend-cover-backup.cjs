@@ -34,6 +34,32 @@ async function scanMissing(test) {
 async function main() {
  {
   const test=harness();
+  const {createCoverflow}=await import('../public/theme-3d.mjs');
+  test.seed([game]);
+  test.context.render();
+  const collection=vm.runInContext('getCollectionMetadata()',test.context);
+  const previousDocument=globalThis.document;
+  globalThis.document=test.document;
+  try {
+   const flow=createCoverflow({
+    grid:test.nodes.grid,renderCover:test.context.renderGameCover,uiText:test.context.uiText,
+    gameLabel:test.context.gameLabel,icon:test.context.aeroIcon,getPlatformGroups:test.context.getPlatformGroups,
+    trackCoverImages:test.context.trackCoverImages,privateViewUsable:()=>true,setPlatformFilter(){},
+   });
+   flow.update(collection.entries,'',collection.platforms);
+   const cover=image(test);
+   assert(cover.classList.contains('theme3d-image'));
+   assert.equal(cover.src,local(game.id));
+   test.fire(cover,'error');
+   assert.equal(cover.getAttribute('src'),null);
+   assert.equal(test.query('.theme3d-cover-title').textContent,game.title);
+   assert(!test.imageAssignments.some(({url})=>url.startsWith('https://')));
+   flow.destroy();
+  } finally { globalThis.document=previousDocument; }
+  console.log('PASS: 3D covers share the authenticated endpoint and retain their built-in fallback text');
+ }
+ {
+  const test=harness();
   const fixtures=Array.from({length:19},(_,index)=>({...game,id:'cached-'+index,coverUrl:'https://images.example.invalid/cached-'+index+'.jpg'}));
   test.seed(fixtures);test.context.render();
   assert.equal(test.requests.length,0,'Rendering must not wait on background metadata');
@@ -64,8 +90,11 @@ async function main() {
   cover.naturalWidth=200;
   test.fire(cover,'load');
   test.runTimers(750);await flush();
-  assert.equal(test.requests.length,0,'A loaded private image already proves its copy exists');
-  console.log('PASS: a loaded private copy needs no background lookup');
+  assert.equal(requestBody(test,0).action,'backup-cover-status','A loaded proxy image might not have a stored copy yet');
+  test.respond(0,200,{ok:true,backups:[{id:game.id,coverUrl:game.coverUrl,ready:true}]});await flush();
+  test.runTimers(750);
+  assert.equal(test.requests.length,1);
+  console.log('PASS: loading through the proxy does not skip backup verification');
  }
  {
   const test=harness();
@@ -78,7 +107,9 @@ async function main() {
   test.fire(cover,'error');
   assert.equal(cover.src,local(game.id)+'&ready=1','A late failure can retry a newly confirmed copy once');
   test.fire(cover,'error');
-  assert.equal(cover.src,game.coverUrl,'A failed retry can still fall back to the original');
+  assert.equal(cover.getAttribute('src'),null,'A failed retry never discloses the original URL');
+  assert.equal(cover.hidden,true);
+  assert.equal(cover.parentElement.querySelector('.cover-title').textContent,game.title);
   const assignments=test.imageAssignments.length;
   test.fire(cover,'error');
   assert.equal(test.imageAssignments.length,assignments);
@@ -104,7 +135,7 @@ async function main() {
   assert.equal(image(test).getAttribute('loading'),'lazy');
   assert.equal(image(test).getAttribute('referrerpolicy'),'no-referrer');
   test.fire(image(test),'error');
-  assert.equal(image(test).src,game.coverUrl,'Without a cached copy, use the original URL before the metadata reply');
+  assert.equal(image(test).getAttribute('src'),null,'Without an available proxy image, keep the title placeholder');
   await scanMissing(test);
   assert.equal(test.requests.length,2);
   assert.deepEqual(requestBody(test,1),{action:'backup-cover',id:game.id},'Only the saved ID is sent, never an arbitrary URL');
@@ -126,7 +157,7 @@ async function main() {
   for (const cover of images) test.fire(cover,'error');
   await scanMissing(test);test.respond(1,200,{ok:true,backup:{status:'saved'}});await flush();
   assert.equal(images[0].src,local(first.id)+'&ready=1');
-  assert.equal(images[1].src,new URL(second.coverUrl).href,'A normalized-equivalent raw URL must not consume the other backup retry');
+  assert.equal(images[1].getAttribute('src'),null,'A normalized-equivalent raw URL must not consume the other backup retry');
   test.runTimers(750);assert.equal(test.requests.length,3,'Every distinct raw database URL needs its own cache key');
   assert.equal(requestBody(test,2).id,second.id);
   test.respond(2,200,{ok:true,backup:{status:'saved'}});await flush();
@@ -137,13 +168,13 @@ async function main() {
  {
   const test=harness();test.seed([game]);test.context.render();
   const cover=image(test);const before=test.imageAssignments.length;
-  test.fire(cover,'error');assert.equal(cover.src,game.coverUrl);
-  test.fire(cover,'error');test.fire(cover,'error');assert.equal(test.imageAssignments.length,before+1,'Failure of both sources must not create a loop');
+  test.fire(cover,'error');assert.equal(cover.getAttribute('src'),null);
+  test.fire(cover,'error');test.fire(cover,'error');assert.equal(test.imageAssignments.length,before,'A failure cannot load an external source or loop');
   await scanMissing(test);test.respond(1,200,{ok:true,backup:{status:'saved'}});await flush();
-  assert.equal(test.imageAssignments.length,before+2,'A backup created after the first fallback gets one retry');
-  test.fire(cover,'error');test.context.markCoverBackupReady(game.coverUrl);assert.equal(test.imageAssignments.length,before+2);
+  assert.equal(test.imageAssignments.length,before+1,'A newly created backup gets one local retry');
+  test.fire(cover,'error');test.context.markCoverBackupReady(game.coverUrl);assert.equal(test.imageAssignments.length,before+1);
   assert.equal(cover.getAttribute('onerror'),null,'Image handling must comply with the script CSP');
-  console.log('PASS: non-bubbling image error tries the original, handles the backup race and never loops');
+  console.log('PASS: non-bubbling error shows a title fallback, handles the backup race and never loops');
  }
  {
   const test=harness();let observer;
@@ -157,11 +188,10 @@ async function main() {
   test.runTimers(10000);assert.equal(cover.src,local(game.id),'Off-screen lazy covers cannot time out before being requested');
   observer.callback([{target:cover,isIntersecting:false}]);test.runTimers(10000);assert.equal(cover.src,local(game.id));
   observer.callback([{target:cover,isIntersecting:true}]);test.runTimers(10000);
-  assert.equal(cover.src,game.coverUrl,'A visibly stalled private source falls back to the original');
-  observer.callback([{target:cover,isIntersecting:true}]);test.runTimers(10000);
-  assert.equal(cover.src,game.coverUrl,'The slow original remains pending while its backup is probed');
-  const probe=test.images.at(-1);assert.equal(probe.src,local(game.id));loaded(probe);
-  assert.equal(cover.src,local(game.id),'A visibly stalled source switches only after its copy loads');
+  assert.equal(cover.getAttribute('src'),null,'A visibly stalled private source displays an in-place title');
+  assert.equal(cover.hidden,true);
+  test.context.markCoverBackupReady(game.coverUrl);
+  assert.equal(cover.src,local(game.id)+'&ready=1','A newly available copy can retry the same-origin URL');
   test.context.render();assert.equal(image(test),cover,'An unchanged render preserves the loaded fallback');
   test.nodes.search.value='no-match';test.context.render();
   test.nodes.search.value='';test.context.render();assert.equal(image(test),cover,'Returning to a result reuses the card');
@@ -175,8 +205,8 @@ async function main() {
   test.seed([changed]);test.context.render();const current=image(test);
   test.fire(current,'error');
   test.respond(1,200,{ok:true,backup:{status:'saved'}});await flush();
-  assert.equal(current.src,changed.coverUrl,'Completing the old URL cannot overwrite the new image');
-  test.fire(old,'error');assert.equal(current.src,changed.coverUrl);
+  assert.equal(current.getAttribute('src'),null,'Completing the old URL cannot overwrite the new image');
+  test.fire(old,'error');assert.equal(current.getAttribute('src'),null);
   test.runTimers(750);assert.equal(test.requests.length,3);assert.deepEqual(requestBody(test,2),{action:'backup-cover-status',ids:[game.id]});
   test.respond(2,200,{ok:true,backups:[{id:game.id,coverUrl:changed.coverUrl,ready:false}]});await flush();test.runTimers(750);await flush();
   assert.equal(requestBody(test,3).id,game.id,'A changed URL receives its own new backup');
@@ -194,13 +224,13 @@ async function main() {
   test.fire(before,'error');
   test.nodes.search.value='';test.context.render();
   assert.equal(image(test),before,'Filtering reuses the original card');
-  assert.equal(before.src,game.coverUrl,'Reattaching a failed private image starts the original');
+  assert.equal(before.getAttribute('src'),null,'Reattaching keeps the failed image in its placeholder');
   before.complete=true;
   test.fire(before,'error');
   const assignments=test.imageAssignments.length;
   test.nodes.search.value='no match';test.context.render();
   test.nodes.search.value='';test.context.render();
-  assert.equal(test.imageAssignments.length,assignments,'Reattaching does not retry two already failed sources');
+  assert.equal(test.imageAssignments.length,assignments,'Reattaching does not retry an already failed source');
   console.log('PASS: filtered images recover from errors while detached without restarting failed sources');
  }
  {
@@ -208,7 +238,7 @@ async function main() {
   test.seed([game]);test.context.render();
   const cover=image(test);
   test.fire(cover,'error');
-  assert.equal(cover.src,game.coverUrl);
+  assert.equal(cover.getAttribute('src'),null);
   test.nodes.search.value='no match';test.context.render();
   await scanMissing(test);
   test.respond(1,200,{ok:true,backup:{status:'saved'}});await flush();
@@ -217,7 +247,7 @@ async function main() {
   test.fire(cover,'error');
   test.nodes.search.value='';test.context.render();
   assert.equal(cover.src,local(game.id)+'&ready=1','The recovered card must try a backup created while it was filtered out');
-  console.log('PASS: reattached cards can use a newly completed backup after the original also fails');
+  console.log('PASS: reattached cards can use a newly completed backup');
  }
  {
   const test=harness();
@@ -251,36 +281,71 @@ async function main() {
  }
  {
   const test=harness();test.seed([game]);test.context.openModal(game);test.runTimers(200);
-  const first=test.images.at(-1);assert.equal(first.src,game.coverUrl);first.onerror({target:first});
-  const fallback=test.images.at(-1);assert.notEqual(fallback,first);assert.equal(fallback.src,local(game.id));loaded(fallback);
-  assert.equal(test.nodes.coverPreview.src,local(game.id));assert.equal(test.nodes.coverPreview.hidden,false);
-  test.nodes.coverPreview.onerror({target:test.nodes.coverPreview});assert.equal(test.nodes.coverPreview.hidden,true,'Backup preview failure returns to the existing placeholder');
+  const preview=test.nodes.coverPreview;
+  assert.equal(preview.src,local(game.id));
+  loaded(preview);
+  assert.equal(preview.hidden,false);
+  preview.onerror({target:preview});
+  assert.equal(preview.hidden,true,'Saved preview failure returns to the existing placeholder');
   test.nodes.coverUrl.value='https://images.example.invalid/draft.png';test.fire(test.nodes.coverUrl,'input');test.runTimers(200);
-  const draft=test.images.at(-1);const count=test.images.length;draft.onerror({target:draft});assert.equal(test.images.length,count,'An unsaved draft must not display the old cover backup');
-  assert.equal(test.nodes.coverPreview.hidden,true);
+  await flush();
+  assert.deepEqual(requestBody(test,0),{action:'preview-cover',url:test.nodes.coverUrl.value});
+  assert.equal(test.requests[0].url,'api/games.php');
+  assert.equal(test.requests[0].options.redirect,'error');
+  test.respondImage(0,422);await flush();
+  assert.equal(preview.hidden,true,'An unsupported draft must not display the old cover backup');
+  assert(!test.imageAssignments.some(({url})=>url.startsWith('https://')));
   test.context.closeModal();assert.equal(test.nodes.coverPreview.getAttribute('src'),null);
-  console.log('PASS: saved-cover preview falls back once and never substitutes a previous cover for a changed draft');
+  console.log('PASS: saved and edited previews use their respective local routes and preserve the error placeholder');
  }
  {
   const test=harness();test.seed([game]);test.context.openModal(game);test.runTimers(200);
-  const old=test.images.at(-1);test.runTimers(10000);const probe=test.images.at(-1);assert.equal(probe.src,local(game.id));
-  assert.equal(old.src,game.coverUrl);loaded(probe);const fallback=test.images.at(-1);assert.equal(fallback.src,local(game.id));
-  const stale=fallback.onerror;test.context.closeModal();stale({target:fallback});test.runTimers(10000);
+  const preview=test.nodes.coverPreview;
+  const stale=preview.onerror;
+  test.runTimers(10000);
+  assert.equal(preview.getAttribute('src'),null,'A stalled saved preview releases its private image');
+  test.context.closeModal();stale({target:preview});test.runTimers(10000);
   assert.equal(test.nodes.coverPreview.getAttribute('src'),null);assert.equal(test.nodes.coverPreview.hidden,true);
-  assert.equal(old.getAttribute('src'),null,'Timed out detached source is released');
-  console.log('PASS: preview watchdog uses the saved copy and closing cancels watchdogs and late events');
+  console.log('PASS: preview watchdog and close release saved images and ignore late events');
  }
  {
-  const test=harness();let observer;
-  test.context.IntersectionObserver=class {constructor(cb){this.callback=cb;observer=this;}observe(){}unobserve(){}disconnect(){}};
-  test.seed([game]);test.context.render();const cover=image(test);
-  test.fire(cover,'error');
-  observer.callback([{target:cover,isIntersecting:true}]);test.runTimers(10000);
-  const cardProbe=test.images.at(-1);cardProbe.onerror({target:cardProbe});assert.equal(cover.src,game.coverUrl,'An unavailable copy must not cancel a slow but viable original');
-  test.context.openModal(game);test.runTimers(200);const original=test.images.at(-1);test.runTimers(10000);
-  const previewProbe=test.images.at(-1);assert.notEqual(previewProbe,original);previewProbe.onerror({target:previewProbe});
-  assert.equal(original.src,game.coverUrl);loaded(original);assert.equal(test.nodes.coverPreview.src,game.coverUrl);
-  console.log('PASS: missing backups leave slow original card and preview requests running to completion');
+  const test=harness(), revoked=[];
+  test.context.URL=class extends URL {
+   static revokeObjectURL(url){revoked.push(url);return URL.revokeObjectURL(url);}
+  };
+  test.seed([]);test.context.openModal();test.nodes.coverUrl.value=game.coverUrl;
+  test.fire(test.nodes.coverUrl,'change');await flush();
+  test.respondImage(0);await flush();
+  const preview=test.nodes.coverPreview;
+  const source=preview.src;
+  assert.match(source,/^blob:/);
+  loaded(preview);assert.equal(preview.hidden,false);
+  test.context.closeModal();
+  assert.deepEqual(revoked,[source]);
+  assert.equal(preview.getAttribute('src'),null);
+  console.log('PASS: authorized unsaved cover bytes become a local blob that is revoked on close');
+ }
+ {
+  const test=harness();
+  test.context.AbortController=AbortController;
+  test.seed([]);test.context.openModal();
+  test.nodes.coverUrl.value=game.coverUrl;
+  test.fire(test.nodes.coverUrl,'change');await flush();
+  const pending=test.requests[0];
+  const check=test.context.revalidatePrivateSession();
+  assert.equal(pending.options.signal.aborted,true,'Suspension aborts the current draft request');
+  assert.equal(test.nodes.coverPreview.getAttribute('src'),null);
+  test.respondImage(0);await flush();
+  assert.equal(test.nodes.coverPreview.getAttribute('src'),null);
+  assert.equal(test.requests[1].url,'api/games.php?session=1');
+  test.respond(1,200,{ok:true});assert.equal(await check,true);await flush();
+  assert.deepEqual(requestBody(test,2),{action:'preview-cover',url:game.coverUrl});
+  test.respondImage(2);await flush();
+  assert.match(test.nodes.coverPreview.src,/^blob:/);
+  loaded(test.nodes.coverPreview);
+  assert.equal(test.nodes.coverPreview.hidden,false);
+  test.context.closeModal();
+  console.log('PASS: suspension cancels pending previews and only the validated session restores the same draft');
  }
  {
   const test=harness();test.seed([game]);test.context.render();await scanMissing(test);
@@ -358,9 +423,8 @@ async function main() {
 
   await advance(750);
   assert.equal(test.requests.length,1,'A hosting 503 must pause individual backup requests');
-  const sources=Array.from(test.nodes.grid.querySelectorAll('img.cover-image'),cover=>cover.src);
-  assert.deepEqual(sources.sort(),fixtures.map(fixture=>fixture.coverUrl).sort(),
-   'Original covers can load during the backup cooldown');
+  assert(test.nodes.grid.querySelectorAll('img.cover-image').every(cover=>cover.hidden&&!cover.hasAttribute('src')),
+   'Title placeholders remain visible during the backup cooldown without contacting external hosts');
   await advance(15000-750-1);
   assert.equal(test.requests.length,1,'The backup queue must remain idle until the cooldown ends');
   await advance(1);
@@ -371,7 +435,7 @@ async function main() {
   await flush();
   await advance(750);
   assert.equal(test.requests.length,2,'Ready copies need no individual backup requests after recovery');
-  console.log('PASS: hosting 503 pauses backup work, allows original covers to load and resumes batch status checks');
+  console.log('PASS: hosting 503 pauses backup work, leaves placeholders and resumes batch status checks');
  }
  {
   const {test,advance}=timedHarness();
@@ -411,7 +475,7 @@ async function main() {
   test.respond(1,200,{ok:true,backups:[{id:game.id,coverUrl:game.coverUrl,ready:true}]});await flush();test.runTimers(750);await flush();
   assert.deepEqual(requestBody(test,2),{action:'backup-cover',id:game.id},'An old raw URL reported ready cannot suppress the current URL backup');
   test.fire(image(test),'error');
-  assert.equal(image(test).src,changed.coverUrl);
+  assert.equal(image(test).getAttribute('src'),null);
   test.respond(2,200,{ok:true,backup:{status:'saved'}});await flush();
   console.log('PASS: status responses from an old collection or old raw URL cannot mark a changed cover as ready');
  }
@@ -425,7 +489,8 @@ async function main() {
  {
   const test=harness();test.seed([{...game,id:'bad" onerror="alert(1)'}]);test.context.render();test.runTimers(750);
   assert.equal(test.requests.length,0,'Invalid IDs cannot become backup routes');
-  const cover=image(test);test.fire(cover,'error');assert.equal(cover.src,game.coverUrl);
+  assert.equal(image(test),null);
+  assert.equal(test.nodes.grid.querySelector('.cover-title').textContent,game.title);
   test.context.clearPrivateData();test.seed([game]);vm.runInContext('authenticated=false;',test.context);test.context.render();test.runTimers(750);assert.equal(test.requests.length,0);
   console.log('PASS: invalid IDs and unauthenticated rendering cannot schedule backups or construct local fallback URLs');
  }

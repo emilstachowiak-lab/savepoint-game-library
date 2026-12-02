@@ -1,4 +1,4 @@
-import { ApiError, fail, isGameId, isRevision, now, randomId, readBounded, rows, securityHeaders, sha256, sql } from './http.mjs';
+import { ApiError, encoder, fail, isGameId, isRevision, now, randomId, readBounded, rows, securityHeaders, sha256, sql } from './http.mjs';
 import { findGame, publicGame } from './collection.mjs';
 import { COVER_VALIDATION_VERSION, IMPORTED_COVER_DISPOSITION, MAX_COVER_BYTES, validatedCoverInfo } from './images.mjs';
 
@@ -11,6 +11,7 @@ const knownHosts = [
 ];
 const temporaryRetrySeconds = 30;
 const permanentRetrySeconds = 21600;
+const workerClientIp = '2a06:98c0:3600::103';
 export const coverKey = async url => `covers/${await sha256(url)}.img`;
 const verified = item => item && item.size > 0 && item.size <= MAX_COVER_BYTES
   && (item.customMetadata?.savepointValidation === COVER_VALIDATION_VERSION
@@ -34,7 +35,8 @@ function retrySeconds(response) {
 const temporaryResponse = status => status === 408 || status === 425 || status === 429 || status >= 500;
 
 function target(value, local, allowed) {
-  if (/[\s\x00-\x1f\x7f\\]/u.test(value)) return null;
+  if (typeof value !== 'string' || value.length > 65535 || !/^https?:\/\/[^/]/i.test(value)
+    || /[\s\x00-\x1f\x7f\\]/u.test(value) || encoder.encode(value).length > 65535) return null;
   let url;
   try { url = new URL(value); } catch { return null; }
   const host = url.hostname;
@@ -47,13 +49,28 @@ function target(value, local, allowed) {
   return url;
 }
 
-async function download(url, local, allowed) {
+function coverOrigin(value, local, configuredHosts = '') {
+  // Workers cannot pin HTTPS fetches to an arbitrary, pre-resolved IP.
+  // Restrict both the initial request and every redirect to trusted hosts.
+  const allowed = new Set([...knownHosts, ...configuredHosts.toLowerCase().split(/[\s,]+/)]);
+  const url = target(value, local, allowed);
+  return url && { url, local, allowed };
+}
+
+async function download({ url, local, allowed }) {
   url.protocol = 'https:';
   const signal = AbortSignal.timeout(8000);
   for (let hop = 0; hop <= 3; hop++) {
     const response = await fetch(url, {
       redirect: 'manual', signal,
-      headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif' },
+      credentials: 'omit',
+      headers: {
+        Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif',
+        // Cloudflare can populate the client-address headers on subrequests.
+        // Use the documented Worker address instead of the visitor's address.
+        'CF-Connecting-IP': workerClientIp,
+        'X-Real-IP': workerClientIp,
+      },
     });
     if ([301,302,303,307,308].includes(response.status)) {
       const location = response.headers.get('Location');
@@ -110,29 +127,58 @@ function saveVerifiedCover(bucket, key, image, previous) {
   });
 }
 
-export async function serveCover(db, bucket, id, { revision, waitUntil } = {}) {
-  const key = await coverKey(await savedUrl(db, id, revision));
-  const item = await bucket.get(key);
-  let body, size, type;
-  if (verified(item)) {
-    body = item.body;
-    size = item.size;
-    type = item.httpMetadata.contentType;
-  } else {
-    const image = await legacyCover(item);
-    if (!image) fail(404, 'cover_backup_unavailable');
-    body = image.bytes;
-    size = image.bytes.length;
-    type = image.type;
-    if (waitUntil && item.etag) {
-      // Keep valid pre-existing copies, including those whose originals have disappeared.
-      waitUntil(saveVerifiedCover(bucket, key, image, item).catch(() => {}));
-    }
-  }
+function coverResponse(body, size, type) {
   return new Response(body, { headers: {
     ...securityHeaders, 'Content-Type': type, 'Content-Length': String(size),
     'Content-Disposition': 'inline; filename="cover"', 'Cross-Origin-Resource-Policy': 'same-origin',
   } });
+}
+
+async function liveCover(db, session, origin, mode, limit) {
+  const time = now();
+  const window = time - time % 60;
+  const admitted = await sql(db, `INSERT INTO rate_limits(bucket, started_at, attempts, blocked_until)
+    VALUES (?, ?2, 1, 0) ON CONFLICT(bucket) DO UPDATE SET started_at = ?2,
+      attempts = CASE WHEN started_at < ?2 THEN 1 ELSE attempts + 1 END
+    WHERE started_at < ?2 OR (started_at = ?2 AND attempts < ?) RETURNING attempts`,
+  `cover-${mode}:${session.token}`, window, limit).first();
+  if (!admitted) fail(429, 'cover_source_rate_limited', {}, window + 60 - time);
+  try {
+    return await download(origin);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 413) return null;
+    fail(503, 'cover_source_unavailable', {}, error instanceof RetryCover ? error.seconds : temporaryRetrySeconds);
+  }
+}
+
+export async function previewCover(db, session, value, { local, configuredHosts } = {}) {
+  const origin = coverOrigin(value, local, configuredHosts);
+  if (!origin) fail(422, 'cover_source_not_allowed');
+  const image = await liveCover(db, session, origin, 'preview', 24);
+  if (!image) fail(502, 'cover_source_unavailable');
+  return coverResponse(image.bytes, image.bytes.length, image.type);
+}
+
+export async function serveCover(db, bucket, id, { revision, waitUntil, local, configuredHosts, session } = {}) {
+  const value = await savedUrl(db, id, revision);
+  const key = await coverKey(value);
+  const item = await bucket.get(key);
+  if (verified(item)) {
+    return coverResponse(item.body, item.size, item.httpMetadata.contentType);
+  }
+  const legacy = await legacyCover(item);
+  if (legacy) {
+    if (waitUntil && item.etag) {
+      // Keep valid pre-existing copies, including those whose originals have disappeared.
+      waitUntil(saveVerifiedCover(bucket, key, legacy, item).catch(() => {}));
+    }
+    return coverResponse(legacy.bytes, legacy.bytes.length, legacy.type);
+  }
+  const origin = session && coverOrigin(value, local, configuredHosts);
+  if (!origin) fail(404, 'cover_backup_unavailable');
+  const live = await liveCover(db, session, origin, 'saved', 120);
+  if (!live) fail(404, 'cover_backup_unavailable');
+  return coverResponse(live.bytes, live.bytes.length, live.type);
 }
 
 export async function coverStatuses(db, bucket, ids) {
@@ -201,14 +247,11 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '') {
       const saved = await saveVerifiedCover(bucket, key, existing, previous);
       return { backup: { status: saved ? 'cached' : 'busy' } };
     }
-    // Workers cannot pin HTTPS fetches to an arbitrary, pre-resolved IP.
-    // Restrict both the initial request and every redirect to trusted hosts.
-    const allowed = new Set([...knownHosts, ...configuredHosts.toLowerCase().split(/[\s,]+/)]);
-    const origin = target(url, local, allowed);
+    const origin = coverOrigin(url, local, configuredHosts);
     if (!origin) return { backup: { status: 'unavailable' } };
     let image;
     let retryAfter = 0;
-    try { image = await download(origin, local, allowed); }
+    try { image = await download(origin); }
     catch (error) {
       if (error instanceof RetryCover) retryAfter = error.seconds;
       else if (!(error instanceof ApiError && error.status === 413)) retryAfter = temporaryRetrySeconds;

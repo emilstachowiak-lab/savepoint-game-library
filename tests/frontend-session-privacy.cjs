@@ -88,6 +88,86 @@ async function main(){
   assert.doesNotMatch(t.nodes.grid.innerHTML,/Synthetic private game/);
   console.log('PASS: a changed paginated collection restarts without publishing its incomplete snapshot');
  }
+ {
+  const t=fixture();
+  t.context.AbortController=AbortController;
+  const record=id=>({...game,id,title:'Parallel '+id});
+  const load=t.context.apiRequest('GET',undefined,0,{reloadCollection:true});
+  assert.equal(t.requests[0].options.headers['X-Savepoint-Collection-Ranges'],'1');
+  t.respond(0,200,{ok:true,games:[record('a')],collectionVersion:10,nextGameId:'a',
+   rangeEnds:['C','e','g','i'],session:metadata(t)});
+  await flush();
+  assert.deepEqual(t.requests.slice(1).map(request=>request.url),[
+   'api/games.php?after=a&version=10&through=C','api/games.php?after=C&version=10&through=e',
+   'api/games.php?after=e&version=10&through=g','api/games.php?after=g&version=10&through=i'
+  ]);
+  const page=(i,through,ids,nextGameId=null)=>t.respond(i,200,{ok:true,games:ids.map(record),collectionVersion:10,
+   throughGameId:through,nextGameId,session:metadata(t)});
+  page(4,'i',['h','i']);
+  page(3,'g',['f','g']);
+  page(1,'C',['b'],'b');
+  await flush();
+  assert.equal(t.requests[5].url,'api/games.php?after=b&version=10&through=C');
+  assert.equal(state(t).games,1,'Partial responses must not replace the visible collection');
+  page(5,'C',['C']);
+  page(2,'e',['d','e']);
+  assert.deepEqual(Array.from((await load).games, entry=>entry.id),['a','b','C','d','e','f','g','h','i']);
+  assert.equal(state(t).games,9);
+  console.log('PASS: four staggered collection ranges merge in stable order and preserve the visible snapshot until complete');
+ }
+ {
+  const t=fixture();
+  t.context.AbortController=AbortController;
+  const record=id=>({...game,id,title:id});
+  const load=t.context.apiRequest('GET',undefined,0,{reloadCollection:true});
+  t.respond(0,200,{ok:true,games:[record('a')],collectionVersion:10,nextGameId:'a',
+   rangeEnds:['b','c','d','e'],session:metadata(t)});
+  await flush();
+  t.respond(1,409,{ok:false,code:'collection_changed',error:'Collection changed'});
+  await flush();
+  assert(t.requests.slice(2,5).every(request=>request.options.signal.aborted));
+  assert.equal(t.requests[5].url,'api/games.php');
+  t.respond(5,200,{ok:true,games:[record('fresh')],collectionVersion:11,nextGameId:null,session:metadata(t)});
+  for(let i=2;i<=4;i++) t.respond(i,200,{ok:true,games:[record('old')],collectionVersion:10,
+   nextGameId:null,session:metadata(t)});
+  assert.deepEqual(Array.from((await load).games, entry=>entry.id),['fresh']);
+  assert.equal(t.requests.length,6);
+  console.log('PASS: a version conflict aborts outstanding ranges and restarts the snapshot once');
+ }
+ {
+  const t=fixture();
+  t.context.AbortController=AbortController;
+  const record=id=>({...game,id,title:id});
+  const load=t.context.apiRequest('GET',undefined,0,{reloadCollection:true});
+  t.respond(0,200,{ok:true,games:[record('a')],collectionVersion:10,nextGameId:'a',rangeEnds:['b','c'],session:metadata(t)});
+  await flush();
+  const olderServer={ok:true,games:['b','c'].map(record),collectionVersion:10,nextGameId:null,session:metadata(t)};
+  t.respond(1,200,olderServer);
+  await flush();
+  assert(t.requests[2].options.signal.aborted);
+  assert.equal(t.requests[3].url,'api/games.php?after=a&version=10');
+  t.respond(3,200,olderServer);
+  t.respond(2,200,olderServer);
+  assert.deepEqual(Array.from((await load).games, entry=>entry.id),['a','b','c']);
+  console.log('PASS: a previous deployment that ignores the upper bound falls back to sequential reads');
+ }
+ {
+  const t=fixture();
+  t.context.AbortController=AbortController;
+  const load=t.context.apiRequest('GET',undefined,0,{reloadCollection:true});
+  const timedOut=assert.rejects(load,{timeout:true});
+  advance(t,20000);
+  t.respond(0,200,{ok:true,games:[{...game,id:'a'}],collectionVersion:10,nextGameId:'a',
+   rangeEnds:['b','c'],session:metadata(t)});
+  await flush();
+  advance(t,24999);
+  assert(t.requests.slice(1).every(request=>!request.options.signal.aborted));
+  advance(t,1);
+  await timedOut;
+  assert(t.requests.slice(1).every(request=>request.options.signal.aborted));
+  assert.equal(state(t).games,1);
+  console.log('PASS: all parallel reads share the original 45-second deadline');
+ }
  for(const kind of ['initialize','login']){
   const clock={wall:BASE,mono:0};
   const t=harness({clock,autoSession:false});

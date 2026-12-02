@@ -149,7 +149,10 @@ function localCoverUrl(id, revision = '') {
 function clearCoverImageTracking() {
   coverVisibilityObserver?.disconnect();
   coverVisibilityObserver = null;
-  for (const state of coverImageStates.values()) { clearTimeout(state.timer); clearCoverProbe(state); }
+  for (const [image, state] of coverImageStates) {
+    clearTimeout(state.timer);
+    image.removeAttribute('src');
+  }
   coverImageStates.clear();
   coverImageHistory = new WeakMap();
 }
@@ -175,50 +178,19 @@ function currentCoverImage(image) {
       || !$('grid').contains(image)) return null;
   const saved = coverSavedById.get(state.id);
   const matchesSavedCover = saved && String(saved.game.coverUrl) === state.key
-    && saved.coverUrl === state.url && coverRevision(saved.game) === state.revision;
+    && coverRevision(saved.game) === state.revision;
   return matchesSavedCover ? state : null;
 }
-function clearCoverProbe(state) {
-  if (!state.probe) return;
-  state.probe.onload = null;
-  state.probe.onerror = null;
-  state.probe.removeAttribute('src');
-  state.probe = null;
-}
-// Test a backup off-screen so a missing backup cannot interrupt a slow original.
-function probeLocalCover(image) {
-  const state = currentCoverImage(image);
-  if (!state || state.local || state.probe || (image.complete && image.naturalWidth)) return;
-  const probe = new Image();
-  state.probe = probe;
-  probe.referrerPolicy = 'no-referrer';
-  probe.onload = () => {
-    if (currentCoverImage(image) !== state || state.probe !== probe) return;
-    const originalLoaded = image.complete && image.naturalWidth;
-    clearCoverProbe(state);
-    if (!originalLoaded) useLocalCover(image);
-  };
-  probe.onerror = () => { if (state.probe === probe) clearCoverProbe(state); };
-  probe.src = state.backupUrl;
-}
-function useLocalCover(image, retry = false) {
-  const state = currentCoverImage(image);
-  if (!state || (retry ? state.retried : state.local)) return;
-  clearTimeout(state.timer);
-  state.timer = null;
-  clearCoverProbe(state);
-  state.local = true;
-  state.localFailed = false;
-  state.localReadyAtStart = coverBackupReady.has(state.key);
-  state.retried ||= retry;
-  image.src = state.backupUrl + (retry ? '&ready=1' : '');
-}
-function useOriginalCover(image, state) {
-  clearTimeout(state.timer);
-  state.timer = null;
-  state.directTried = true;
-  state.local = false;
-  image.src = state.url;
+function retryCoverImage(image, state) {
+  if (!state.failed || state.retried || state.readyAtStart || !coverBackupReady.has(state.key)) return false;
+  state.failed = false;
+  state.retried = true;
+  state.placeholder?.remove();
+  state.placeholder = null;
+  image.hidden = false;
+  image.src = state.requestUrl + '&ready=1';
+  scheduleCoverWatchdog(image, state);
+  return true;
 }
 function trackCoverImages(cards = null, prune = true) {
   const grid = $('grid');
@@ -232,7 +204,6 @@ function trackCoverImages(cards = null, prune = true) {
       clearTimeout(state.timer);
       state.timer = null;
       state.visible = false;
-      clearCoverProbe(state);
       coverImageStates.delete(image);
     }
   }
@@ -246,7 +217,7 @@ function trackCoverImages(cards = null, prune = true) {
         const state = currentCoverImage(entry.target);
         if (!state) continue;
         state.visible = true;
-        scheduleCoverProbe(entry.target, state);
+        scheduleCoverWatchdog(entry.target, state);
       }
     });
   }
@@ -256,65 +227,42 @@ function trackCoverImages(cards = null, prune = true) {
     const saved = coverSavedById.get(id);
     if (!saved) continue;
     const revision = coverRevision(saved.game);
-    const backupUrl = localCoverUrl(id, revision);
-    if (!backupUrl) continue;
-    const src = image.getAttribute('src');
+    const requestUrl = localCoverUrl(id, revision);
+    if (!requestUrl) continue;
     const key = String(saved.game.coverUrl);
     let state = coverImageHistory.get(image);
     if (!state || state.generation !== sessionGeneration || state.revision !== revision || state.key !== key) {
-      const local = src === backupUrl || src === backupUrl + '&ready=1';
       state = {
-        id, key, revision, backupUrl,
-        url: saved.coverUrl,
+        id, key, revision, requestUrl,
         generation: sessionGeneration,
-        local,
-        localFailed: false,
-        localReadyAtStart: local && coverBackupReady.has(key),
-        directTried: Boolean(src && !local),
-        retried: local && src.endsWith('&ready=1'),
-        timer: null
+        readyAtStart: coverBackupReady.has(key),
+        failed: false,
+        retried: false,
+        visible: false,
+        timer: null,
+        placeholder: null,
       };
       coverImageHistory.set(image, state);
+      image.src = requestUrl;
     }
     coverImageStates.set(image, state);
-    if (!src) {
-      // Try the private copy immediately when its availability is unknown.
-      // A confirmed miss can go directly to the original.
-      if (coverBackupReady.has(state.key) || (coverBackupStatusAvailable && !coverBackupStatusChecked.has(state.key))) {
-        useLocalCover(image);
-      } else {
-        useOriginalCover(image, state);
-      }
-    } else if (image.complete) {
-      // The image can settle while its cached card is removed by a filter.
-      if (image.naturalWidth) finishCoverImageLoad(image);
-      else handleCoverImageFailure(image);
+    if (!retryCoverImage(image, state) && image.complete && !image.naturalWidth && !state.failed) {
+      handleCoverImageFailure(image);
     }
-    coverVisibilityObserver?.observe(image);
+    if (!state.failed && !image.complete) coverVisibilityObserver?.observe(image);
   }
 }
-function scheduleCoverProbe(image, state) {
-  if (!state.visible || state.timer || image.complete) return;
-  if (state.local && !state.directTried) {
-    state.timer = setTimeout(() => {
-      if (currentCoverImage(image) !== state || image.complete) return;
-      state.localFailed = true;
-      useOriginalCover(image, state);
-      scheduleCoverProbe(image, state);
-    }, COVER_LOAD_TIMEOUT);
-  } else if (!state.local && state.directTried) {
-    state.timer = setTimeout(() => probeLocalCover(image), COVER_LOAD_TIMEOUT);
-  }
+function scheduleCoverWatchdog(image, state) {
+  if (!state.visible || state.timer || image.complete || state.failed) return;
+  state.timer = setTimeout(() => {
+    if (currentCoverImage(image) !== state || image.complete) return;
+    handleCoverImageFailure(image);
+  }, COVER_LOAD_TIMEOUT);
 }
 function markCoverBackupReady(key) {
   coverBackupReady.add(key);
   for (const [image, state] of coverImageStates) {
-    if (state.key !== key || state.retried || !currentCoverImage(image)) continue;
-    if (image.complete && image.naturalWidth) continue;
-    // Leave an in-flight private request alone. Retry a failed one only
-    // after the server confirms the backup exists.
-    if (state.local && !state.localFailed) continue;
-    useLocalCover(image, state.localFailed);
+    if (state.key === key && currentCoverImage(image)) retryCoverImage(image, state);
   }
 }
 function currentCoverBackupCandidate(candidate) {
@@ -649,39 +597,63 @@ function updatePlatformSelectionSummary() {
 // cancels timers, detaches image callbacks, and invalidates late results.
 let coverPreviewGeneration = 0;
 let coverPreviewTimer = null;
-let coverPreviewLoader = null;
 let coverPreviewWatchdog = null;
-let coverPreviewBackupProbe = null;
-function clearCoverPreviewProbe() {
-  if (!coverPreviewBackupProbe) return;
-  coverPreviewBackupProbe.onload = null;
-  coverPreviewBackupProbe.onerror = null;
-  coverPreviewBackupProbe.removeAttribute('src');
-  coverPreviewBackupProbe = null;
+let coverPreviewRequest = null;
+let coverPreviewObjectUrl = null;
+function releaseCoverPreview() {
+  clearTimeout(coverPreviewWatchdog);
+  coverPreviewWatchdog = null;
+  coverPreviewRequest?.abort();
+  coverPreviewRequest = null;
+  if (coverPreviewObjectUrl) URL.revokeObjectURL(coverPreviewObjectUrl);
+  coverPreviewObjectUrl = null;
 }
 function clearCoverPreview() {
   if (!gameFormPresentationAvailable) return;
   coverPreviewGeneration++;
   clearTimeout(coverPreviewTimer);
   coverPreviewTimer = null;
-  clearTimeout(coverPreviewWatchdog);
-  coverPreviewWatchdog = null;
-  clearCoverPreviewProbe();
-  if (coverPreviewLoader) {
-    coverPreviewLoader.onload = null;
-    coverPreviewLoader.onerror = null;
-    coverPreviewLoader.removeAttribute('src');
-    coverPreviewLoader = null;
-  }
   const image = $('coverPreview');
   image.onload = null;
   image.onerror = null;
   image.removeAttribute('src');
+  releaseCoverPreview();
   image.hidden = true;
   bindUiText(image, 'alt', '');
   $('coverPreviewPlaceholder').hidden = false;
   setUiText($('coverPreviewTitle'), 'Twoja okładka', 'Your cover');
   setUiText($('coverPreviewStatus'), 'Podgląd okładki', 'Cover preview');
+}
+
+async function requestCoverPreview(url, generation, signal) {
+  await ensurePrivateSessionReady(generation);
+  if (signal?.aborted) throw staleSessionError();
+  const response = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept-Language': uiLanguage },
+    body: JSON.stringify({ action: 'preview-cover', url }),
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  });
+  ensureCurrentSession(generation);
+  if (signal?.aborted) throw staleSessionError();
+  if (response.status === 401) {
+    handleSessionExpired();
+    throw staleSessionError();
+  }
+  const type = response.headers.get('Content-Type')?.split(';')[0].trim();
+  const maxBytes = 5 * 1024 * 1024;
+  if (!response.ok || !/^image\/(?:jpeg|png|gif|webp|avif)$/i.test(type ?? '')
+      || Number(response.headers.get('Content-Length')) > maxBytes) {
+    throw new Error('Cover preview unavailable');
+  }
+  const blob = await response.blob();
+  ensureCurrentSession(generation);
+  if (signal?.aborted || privacySuspended) throw staleSessionError();
+  if (!blob.size || blob.size > maxBytes) throw new Error('Invalid cover preview');
+  return blob;
 }
 function updateCoverSearchLinks() {
   const query = $('title').value.trim();
@@ -800,8 +772,8 @@ function updateCoverPreviewTitle() {
       title ? 'Game cover for ' + title : 'Cover preview');
   }
 }
-// Debounce typing and load immediately when the input is committed. A saved
-// backup is eligible only when the game ID and normalized URL match the draft.
+// Debounce typing. Reuse the saved endpoint for an unchanged cover and use
+// the authenticated preview endpoint to load a draft into a local blob.
 function updateCoverPreview(immediate = false) {
   if (!gameFormPresentationAvailable) return;
   clearCoverPreview();
@@ -820,84 +792,50 @@ function updateCoverPreview(immediate = false) {
   const generation = coverPreviewGeneration;
   const session = sessionGeneration;
   const isCurrent = () => generation === coverPreviewGeneration && session === sessionGeneration &&
-    !logoutPending && $('modalBackdrop').classList.contains('open') && safeImageUrl($('coverUrl').value.trim()) === url;
+    !logoutPending && !privacySuspended && $('modalBackdrop').classList.contains('open') &&
+    safeImageUrl($('coverUrl').value.trim()) === url;
+  const image = $('coverPreview');
+  const placeholder = $('coverPreviewPlaceholder');
+  let failed = false;
   const showFailure = () => {
-    if (!isCurrent()) return;
-    $('coverPreview').onerror = null;
-    $('coverPreview').removeAttribute('src');
-    $('coverPreview').hidden = true;
-    $('coverPreviewPlaceholder').hidden = false;
+    if (!isCurrent() || failed) return;
+    failed = true;
+    image.onload = image.onerror = null;
+    image.removeAttribute('src');
+    releaseCoverPreview();
+    image.hidden = true;
+    placeholder.hidden = false;
     setUiText($('coverPreviewStatus'), 'Nie udało się wczytać okładki', 'Could not load the cover');
   };
   const saved = games.find(game => String(game.id) === $('gameId').value && safeImageUrl(game.coverUrl) === url);
-  const backupUrl = saved ? localCoverUrl(saved.id, coverRevision(saved)) : '';
-  const preferBackup = Boolean(backupUrl && coverBackupReady.has(String(saved.coverUrl)));
-  let usedBackup = preferBackup;
-  let usedOriginal = !preferBackup;
-  const retryPreview = () => {
-    if (!usedBackup && backupUrl) { usedBackup = true; load(backupUrl); }
-    else if (!usedOriginal) { usedOriginal = true; load(url); }
-    else showFailure();
-  };
-  const load = (source = preferBackup ? backupUrl : url) => {
+  const savedSource = saved ? localCoverUrl(saved.id, coverRevision(saved)) : '';
+  const load = async () => {
     coverPreviewTimer = null;
-    clearTimeout(coverPreviewWatchdog);
-    clearCoverPreviewProbe();
     if (!isCurrent()) return;
-    const loader = new Image();
-    coverPreviewLoader = loader;
-    loader.referrerPolicy = 'no-referrer';
-    loader.decoding = 'async';
-    const fail = () => {
-      if (!isCurrent() || coverPreviewLoader !== loader) return;
-      clearTimeout(coverPreviewWatchdog);
-      coverPreviewWatchdog = null;
-      clearCoverPreviewProbe();
-      coverPreviewLoader = null;
-      loader.onload = null;
-      loader.onerror = null;
-      loader.removeAttribute('src');
-      retryPreview();
-    };
-    loader.onload = () => {
-      if (!isCurrent() || coverPreviewLoader !== loader) return;
-      clearTimeout(coverPreviewWatchdog);
-      coverPreviewWatchdog = null;
-      clearCoverPreviewProbe();
-      coverPreviewLoader = null;
-      loader.onload = null;
-      loader.onerror = null;
-      const image = $('coverPreview');
+    coverPreviewWatchdog = setTimeout(showFailure, COVER_LOAD_TIMEOUT);
+    try {
+      let source = savedSource;
+      if (!source) {
+        coverPreviewRequest = typeof AbortController === 'function' ? new AbortController() : null;
+        const blob = await requestCoverPreview(url, session, coverPreviewRequest?.signal);
+        if (!isCurrent() || failed) return;
+        source = coverPreviewObjectUrl = URL.createObjectURL(blob);
+        coverPreviewRequest = null;
+      }
+      image.onload = () => {
+        if (!isCurrent() || failed) return;
+        clearTimeout(coverPreviewWatchdog);
+        coverPreviewWatchdog = null;
+        image.onload = null;
+        image.hidden = false;
+        placeholder.hidden = true;
+        setUiText($('coverPreviewStatus'), 'Podgląd okładki', 'Cover preview');
+        updateCoverPreviewTitle();
+      };
+      image.onerror = showFailure;
       image.referrerPolicy = 'no-referrer';
-      image.onerror = () => {
-        if (!isCurrent()) return;
-        retryPreview();
-      };
       image.src = source;
-      image.hidden = false;
-      $('coverPreviewPlaceholder').hidden = true;
-      setUiText($('coverPreviewStatus'), 'Podgląd okładki', 'Cover preview');
-      updateCoverPreviewTitle();
-    };
-    loader.onerror = fail;
-    if (backupUrl && !usedBackup) coverPreviewWatchdog = setTimeout(() => {
-      if (!isCurrent() || coverPreviewLoader !== loader) return;
-      const probe = new Image();
-      coverPreviewBackupProbe = probe;
-      probe.referrerPolicy = 'no-referrer';
-      probe.onload = () => {
-        if (!isCurrent() || coverPreviewLoader !== loader || coverPreviewBackupProbe !== probe) return;
-        clearCoverPreviewProbe();
-        usedBackup = true;
-        loader.onload = null;
-        loader.onerror = null;
-        loader.removeAttribute('src');
-        load(backupUrl);
-      };
-      probe.onerror = () => { if (coverPreviewBackupProbe === probe) clearCoverPreviewProbe(); };
-      probe.src = backupUrl;
-    }, COVER_LOAD_TIMEOUT);
-    loader.src = source;
+    } catch { showFailure(); }
   };
   setUiText($('coverPreviewStatus'), 'Wczytuję okładkę…', 'Loading cover…');
   if (immediate) load();
@@ -936,10 +874,10 @@ function initializeGameFormPresentation() {
   $('coverUrl').addEventListener('input', () => updateCoverPreview());
   $('coverUrl').addEventListener('change', () => updateCoverPreview(true));
 }
-// Both collection layouts use the same private-cover and origin fallback.
+// Both layouts send saved cover requests to the authenticated image endpoint.
 function renderGameCover({ game, coverUrl }, title = esc(game.title), id = esc(game.id)) {
-  return coverUrl
-    ? `<img class="cover-image" data-cover-id="${id}"${localCoverUrl(game.id) ? '' : ` src="${esc(coverUrl)}"`}` +
+  return coverUrl && localCoverUrl(game.id)
+    ? `<img class="cover-image" data-cover-id="${id}"` +
       ` alt="${uiText('Okładka gry', 'Game cover for')} ${title}" loading="lazy" referrerpolicy="no-referrer">`
     : `<div class="cover-title">${title}</div>`;
 }
@@ -2018,27 +1956,26 @@ window.deleteGame = async id => {
 };
 function handleCoverImageFailure(image) {
   const state = currentCoverImage(image);
-  if (!state || !image.hasAttribute('src')) return;
-  if (state.local) state.localFailed = true;
-  if (state.localFailed && !state.retried && !state.localReadyAtStart && coverBackupReady.has(state.key)) {
-    // A backup can finish while the original is loading or the card is filtered out.
-    useLocalCover(image, true);
-    scheduleCoverProbe(image, state);
-  } else if (state.local && !state.directTried) {
-    useOriginalCover(image, state);
-    scheduleCoverProbe(image, state);
-  } else if (!state.local && !state.localFailed) useLocalCover(image);
+  if (!state || state.failed || !image.hasAttribute('src')) return;
+  clearTimeout(state.timer);
+  state.timer = null;
+  state.failed = true;
+  if (retryCoverImage(image, state)) return;
+  image.removeAttribute('src');
+  image.hidden = true;
+  const cover = image.closest('.cover');
+  if (cover) {
+    state.placeholder = document.createElement('div');
+    state.placeholder.className = 'cover-title';
+    state.placeholder.textContent = coverSavedById.get(state.id).game.title;
+    cover.append(state.placeholder);
+  }
 }
 function finishCoverImageLoad(image) {
   const state = currentCoverImage(image);
   if (!state) return;
   clearTimeout(state.timer);
   state.timer = null;
-  clearCoverProbe(state);
-  if (state.local) {
-    coverBackupReady.add(state.key);
-    coverBackupAttempted.add(state.key);
-  }
 }
 // Delegate events to the stable grid element. Capture is needed for load and
 // error events from images, which do not bubble from the replacement cards.
@@ -2248,6 +2185,7 @@ function initializeAiImport() {
   aiImportController = window.SavepointAiImport.create({
     button,
     backdrop,
+    requestCoverPreview,
     request: (body, generation, signal, transportOptions) => apiRequest('POST', body, generation, {
       abortableAiRequest: body.action !== 'ai-add', signal, largeAiChunk: transportOptions?.largeAiChunk,
     }),

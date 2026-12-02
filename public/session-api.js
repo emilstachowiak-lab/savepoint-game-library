@@ -3,6 +3,7 @@
 const API_URL = 'api/games.php';
 const MAX_REQUEST_BYTES = 65536;
 const SNAPSHOT_TIMEOUT_MS = 45000;
+const MAX_SNAPSHOT_RANGES = 4;
 const COLLECTION_WRITES = new Set([
   'save', 'delete', 'replace', 'migrate', 'collection-upload-finish', 'collection-upload-commit', 'ai-add', 'ai-duplicates-apply'
 ]);
@@ -131,6 +132,7 @@ function suspendPrivateView() {
   aiImportController?.clearPrivateData();
   duplicatesController?.clearPrivateData();
   clearAiCoverSearch();
+  clearCoverPreview();
   if (!privacySuspended) {
     privacySuspended = true;
     privacyVisibility = new Map();
@@ -192,6 +194,9 @@ async function revalidatePrivateSession(expiredCandidate = false) {
       $('authScreen').hidden = true;
       if (renderedCollectionMetadata && (gridRenderPending || renderedCollectionMetadata.language !== uiLanguage
         || renderedCollectionMetadata.games !== games)) render();
+      if ($('modalBackdrop')?.classList.contains('open') && typeof updateCoverPreview === 'function') {
+        updateCoverPreview(true);
+      }
       armSessionTimers();
       scheduleCoverBackupWorker();
       return true;
@@ -288,6 +293,58 @@ function ensureCurrentSession(generation, allowLogout = false) {
 }
 function ignoredSessionError(error) { return Boolean(error?.staleSession || error?.sessionExpired); }
 
+function validPageId(id) { return typeof id === 'string' && /^[a-z0-9-]{1,36}$/i.test(id); }
+function invalidCollectionPage() {
+  return uiError('Serwer zwrócił niepoprawną stronę kolekcji.', 'The server returned an invalid collection page.');
+}
+
+function collectionRangeEnds(firstPage) {
+  const { rangeEnds, nextGameId } = firstPage;
+  if (!Array.isArray(rangeEnds) || rangeEnds.length < 2 || rangeEnds.length > MAX_SNAPSHOT_RANGES
+      || !validPageId(nextGameId)) return null;
+  let previous = nextGameId.toLowerCase();
+  for (const id of rangeEnds) {
+    if (!validPageId(id) || id.toLowerCase() <= previous) return null;
+    previous = id.toLowerCase();
+  }
+  return rangeEnds;
+}
+
+async function readCollectionPages(readPage, cursor, collectionVersion, through) {
+  const games = [];
+  let previous = '';
+  const end = through?.toLowerCase();
+  while (cursor !== null) {
+    if (!validPageId(cursor) || cursor.toLowerCase() <= previous || !Number.isSafeInteger(collectionVersion)) {
+      throw invalidCollectionPage();
+    }
+    previous = cursor.toLowerCase();
+    const page = await readPage({ cursor, collectionVersion, through });
+    if (!Array.isArray(page.games) || page.collectionVersion !== collectionVersion) throw invalidCollectionPage();
+    if (through) {
+      if (page.throughGameId !== through) {
+        const error = invalidCollectionPage();
+        error.unsupportedCollectionRange = true;
+        throw error;
+      }
+      let last = previous;
+      for (const game of page.games) {
+        if (!validPageId(game?.id) || game.id.toLowerCase() <= last || game.id.toLowerCase() > end) {
+          throw invalidCollectionPage();
+        }
+        last = game.id.toLowerCase();
+      }
+      if (page.nextGameId === null ? last !== end
+        : !validPageId(page.nextGameId) || page.nextGameId.toLowerCase() !== last || last >= end) {
+        throw invalidCollectionPage();
+      }
+    }
+    games.push(...page.games);
+    cursor = page.nextGameId;
+  }
+  return games;
+}
+
 async function completeCollectionSnapshot(original, generation, deadline) {
   const readPage = options => {
     const remaining = Math.floor(deadline.budget - sessionElapsed(deadline.start));
@@ -303,24 +360,32 @@ async function completeCollectionSnapshot(original, generation, deadline) {
   };
   let initial = original;
   for (let attempt = 0; ; attempt++) {
-    const collection = [...initial.games];
-    let cursor = initial.nextGameId;
-    let previous = '';
     try {
-      while (cursor !== null) {
-        if (typeof cursor !== 'string' || !/^[a-z0-9-]{1,36}$/i.test(cursor)
-          || cursor.toLowerCase() <= previous || !Number.isSafeInteger(initial.collectionVersion)) {
-          throw uiError('Serwer zwrócił niepoprawną stronę kolekcji.', 'The server returned an invalid collection page.');
+      const { nextGameId, collectionVersion } = initial;
+      const rangeEnds = collectionRangeEnds(initial);
+      let pages;
+      if (rangeEnds) {
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        let cancelled = false;
+        const readRangePage = async options => {
+          if (cancelled) throw staleSessionError();
+          return readPage({ ...options, signal: controller?.signal });
+        };
+        try {
+          const ranges = await Promise.all(rangeEnds.map((end, index) =>
+            readCollectionPages(readRangePage, index ? rangeEnds[index - 1] : nextGameId, collectionVersion, end)));
+          pages = ranges.flat();
+        } catch (error) {
+          // A request can still reach a previous deployment during a rollout.
+          if (!error.unsupportedCollectionRange
+            && !(error.status === 400 && error.payload?.code === 'collection_invalid_page')) throw error;
+        } finally {
+          cancelled = true;
+          controller?.abort();
         }
-        previous = cursor.toLowerCase();
-        const page = await readPage({ cursor, collectionVersion: initial.collectionVersion });
-        if (!Array.isArray(page.games) || page.collectionVersion !== initial.collectionVersion) {
-          throw uiError('Serwer zwrócił niepoprawną stronę kolekcji.', 'The server returned an invalid collection page.');
-        }
-        collection.push(...page.games);
-        cursor = page.nextGameId;
       }
-      return { ...original, games: collection, collectionVersion: initial.collectionVersion, nextGameId: null };
+      pages ??= await readCollectionPages(readPage, nextGameId, collectionVersion);
+      return { ...original, games: [...initial.games, ...pages], collectionVersion, nextGameId: null };
     } catch (error) {
       if (attempt >= 1 || error.payload?.code !== 'collection_changed') throw error;
       initial = await readPage({});
@@ -414,7 +479,7 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
   async function dispatch() {
     ensureCurrentSession(generation, isLogout);
     const anchor = sessionClock();
-    const callerSignal = abortableAiRequest ? options.signal : null;
+    const callerSignal = abortableAiRequest || options.collectionPage ? options.signal : null;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const abort = () => controller?.abort();
     if (callerSignal?.aborted) abort();
@@ -432,12 +497,14 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
     const transport = (async () => {
       const signal = controller?.signal || callerSignal;
       const query = isSessionCheck ? '?session=1' : options.cursor
-        ? '?after=' + encodeURIComponent(options.cursor) + '&version=' + options.collectionVersion : '';
+        ? '?after=' + encodeURIComponent(options.cursor) + '&version=' + options.collectionVersion
+          + (options.through ? '&through=' + encodeURIComponent(options.through) : '') : '';
       const response = await fetch(API_URL + query, {
         method,
         headers: {
           'Accept-Language': uiLanguage,
           'X-Savepoint-Collection': 'paged',
+          ...(!query && (method === 'GET' || action === 'login') ? { 'X-Savepoint-Collection-Ranges': '1' } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}),
           ...(uploadFormat ? { 'X-Savepoint-Upload-Format': uploadFormat } : {}),
         },
@@ -455,7 +522,7 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
       }
       return { response, result };
     })();
-    if (!isLogout && !abortableAiRequest) {
+    if (!isLogout && !abortableAiRequest && !options.collectionPage) {
       activeApiRequests.add(transport);
       // Wait for requests that can set a session cookie or change saved records.
       // A transport may settle later than the application deadline.
@@ -466,6 +533,7 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
       const { response, result } = await Promise.race([transport, deadline]);
       clearTimeout(timer);
       ensureCurrentSession(generation, isLogout);
+      if (options.collectionPage && callerSignal?.aborted) throw staleSessionError();
       if (!response.ok || result?.ok !== true) {
         const fallback = response.status === 413
           ? uiError('Żądanie jest zbyt duże.', 'The request is too large.')

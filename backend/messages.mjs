@@ -123,6 +123,18 @@ export const messages = {
     "pl": "Kopia okładki nie jest jeszcze dostępna.",
     "en": "The cover backup is not available yet."
   },
+  "cover_source_not_allowed": {
+    "pl": "To źródło okładki nie jest obsługiwane.",
+    "en": "This cover source is not supported."
+  },
+  "cover_source_rate_limited": {
+    "pl": "Zbyt wiele okładek naraz. Spróbuj ponownie za chwilę.",
+    "en": "Too many cover requests. Try again shortly."
+  },
+  "cover_source_unavailable": {
+    "pl": "Nie udało się pobrać okładki.",
+    "en": "The cover could not be loaded."
+  },
   "cover_not_found": {
     "pl": "Nie znaleziono okładki.",
     "en": "Cover not found."

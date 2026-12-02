@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
-import { backupCover, coverKey, coverStatuses, serveCover } from '../backend/covers.mjs';
+import { backupCover, coverKey, coverStatuses, previewCover, serveCover } from '../backend/covers.mjs';
 import { IMPORTED_COVER_DISPOSITION, validatedCoverInfo } from '../backend/images.mjs';
 
 const sqlite = new DatabaseSync(':memory:');
@@ -79,10 +79,23 @@ let clock = originalNow();
 let failOrigin = true;
 let originCalls = 0;
 const another = 'https://covers.example.org/another.png';
+const live = 'https://covers.example.org/live.png';
 const redirected = 'https://covers.example.org/redirect.png';
-globalThis.fetch = async input => {
+let liveCalls = 0;
+globalThis.fetch = async (input, options) => {
   const url = new URL(input);
+  const headers = new Headers(options.headers);
+  assert.equal(options.credentials, 'omit');
+  assert.equal(options.redirect, 'manual');
+  assert.equal(headers.get('CF-Connecting-IP'), '2a06:98c0:3600::103');
+  assert.equal(headers.get('X-Real-IP'), '2a06:98c0:3600::103');
+  assert.equal(headers.get('Referer'), null);
+  assert.equal(headers.get('Cookie'), null);
+  assert.equal(headers.get('Authorization'), null);
+  assert.equal(headers.get('X-Forwarded-For'), null);
+  assert.equal(headers.get('True-Client-IP'), null);
   if (url.href === another) return new Response(png);
+  if (url.href === live) { liveCalls++; return new Response(png); }
   if (url.href === redirected) return new Response(null, { status: 302, headers: { Location: 'https://example.net/another.png' } });
   assert.equal(url.href, new URL(original).href);
   originCalls++;
@@ -136,9 +149,30 @@ try {
   await Promise.all(pending);
   assert.equal((await coverStatuses(db, bucket, [id])).backups[0].ready, true);
   assert.equal(originCalls, 2);
+
+  const session = { token: 'synthetic-session-for-cover-previews' };
+  const liveOptions = { session, local: 'savepoint.pages.dev', configuredHosts: 'covers.example.org', revision };
+  insert.run('live-cover', 'Uncached game', 'PC', 'Cyfrowe', live, 'Do ogrania', 1, revision);
+  const saved = await serveCover(db, bucket, 'live-cover', liveOptions);
+  const preview = await previewCover(db, session, live, liveOptions);
+  for (const image of [saved, preview]) {
+    assert.equal(image.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
+    assert.match(image.headers.get('Cache-Control'), /no-store/);
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png);
+  }
+  assert.equal(liveCalls, 2);
+  assert.equal(entries.has(await coverKey(live)), false, 'Interactive cover reads and previews do not write to R2');
+  await assert.rejects(serveCover(db, bucket, 'live-cover', { ...liveOptions, revision: nextRevision }), { status: 404 });
+  await assert.rejects(previewCover(db, session, live), { status: 422, id: 'cover_source_not_allowed' });
+  await assert.rejects(previewCover(db, session, 'https://user:password@covers.example.org/live.png', liveOptions),
+    { status: 422, id: 'cover_source_not_allowed' });
+  await assert.rejects(previewCover(db, session, redirected, liveOptions), { status: 502, id: 'cover_source_unavailable' });
+  sqlite.prepare("UPDATE rate_limits SET attempts = 24 WHERE bucket LIKE 'cover-preview:%'").run();
+  await assert.rejects(previewCover(db, session, live, liveOptions), { status: 429, id: 'cover_source_rate_limited' });
+  assert.equal(liveCalls, 2);
 } finally {
   globalThis.fetch = originalFetch;
   Date.now = originalNow;
   sqlite.close();
 }
-console.log('PASS: cover validation, legacy recovery, revisions, bounded origin selection and quota reconciliation');
+console.log('PASS: cover validation, legacy recovery, revisions, private previews and source requests, and quota reconciliation');

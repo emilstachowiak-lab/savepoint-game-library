@@ -68,7 +68,7 @@ In your Pages project, set the **Production** Functions compatibility date to `2
 | `TURNSTILE_SITE_KEY` | Text | Public site key for your Turnstile widget |
 | `TURNSTILE_SECRET_KEY` | Secret | Private secret key for the same widget |
 | `APP_ORIGIN` | Text | Optional production origin, such as `https://savepoint.example.com`, with no trailing slash. Set it to restrict the API to a single origin. |
-| `COVER_BACKUP_ALLOWED_HOSTS` | Text | Optional comma-separated list of trusted HTTPS hostnames for storing private cover copies. The list applies to the source and each redirect. The app can still display an external cover when a private copy is unavailable. |
+| `COVER_BACKUP_ALLOWED_HOSTS` | Text | Optional comma-separated list of trusted HTTPS hostnames for cover previews and private copies. The list applies to the source and each redirect. Savepoint serves covers through its own origin and displays the cover placeholder when a trusted copy is unavailable. |
 
 ### 4. Enable AI and email notifications
 
@@ -80,7 +80,7 @@ Add these Production variables and secrets for the features you want to enable.
 | IGDB cover search | Set `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` as secrets from your Twitch application. |
 | SteamGridDB cover search | Set `STEAMGRIDDB_API_KEY` as a secret. Wikipedia cover suggestions use a public API. |
 
-Login notifications require `MAIL_FROM` and `MAIL_TO`. Save either address as a secret if it should be hidden in the dashboard. Choose a sending method.
+Login notifications require `MAIL_FROM` and `MAIL_TO`. Save either address as a secret if it should be hidden in the dashboard. Set the variables for your chosen sending method.
 
 - **SMTP mailbox.** Set `SMTP_HOST` to your provider's SMTP hostname and save the mailbox password as the `SMTP_PASSWORD` secret. Savepoint connects with implicit TLS on port 465 and uses `MAIL_FROM` as the SMTP username. You can keep the site's `pages.dev` hostname.
 - **Cloudflare Email Service.** Leave `SMTP_HOST` unset. Set `CF_EMAIL_ACCOUNT_ID` as text and `CF_EMAIL_TOKEN` as a secret. Use an API token with permission to send email, a domain onboarded for sending, and a verified recipient on Workers Free. [Cloudflare Email Service setup](https://developers.cloudflare.com/email-service/get-started/send-emails/)

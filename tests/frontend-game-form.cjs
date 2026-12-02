@@ -18,8 +18,23 @@ const visibleGroups = test => groups(test).filter(group=>!group.hidden);
 const tabName = tab => tab?.dataset.platformGroup ?? tab?.textContent.replace(/\d+\s*$/,'').trim();
 function pick(test,name,checked=true){const input=checkboxes(test).find(input=>input.value===name);assert(input,'Expected console '+name);input.checked=checked;test.fire(input,'change');return input;}
 function clickTab(test,name){const tab=tabs(test).find(tab=>tabName(tab)===name);assert(tab,'Expected producer '+name);test.fire(tab,'click');return tab;}
-function latestImage(test){assert(test.images.length,'Expected a detached, synthetic image loader');return test.images.at(-1);}
 function load(image){image.complete=true;image.naturalWidth=320;const callback=image.onload;assert.equal(typeof callback,'function','Image loader must have a load callback');callback.call(image,{target:image});}
+async function previewRequest(test,url,index){
+ await flush();
+ const request=test.requests[index??test.requests.length-1];
+ assert.equal(request.url,'api/games.php');
+ assert.equal(request.options.credentials,'same-origin');
+ assert.equal(request.options.redirect,'error');
+ assert.deepEqual(JSON.parse(request.options.body),{action:'preview-cover',url});
+ return test.requests.indexOf(request);
+}
+async function previewImage(test,url,index){
+ test.respondImage(await previewRequest(test,url,index));
+ await flush();
+ const image=test.nodes.coverPreview;
+ assert.match(image.src,/^blob:/);
+ return image;
+}
 function isVisible(node){for(let current=node;current;current=current.parentElement)if(current.hidden)return false;return true;}
 function assertGoogleCoverQuery(test,title=''){
  const link=test.nodes.googleCoverSearch;
@@ -110,12 +125,12 @@ async function main(){
   assert.deepEqual(JSON.parse(search.options.body),{action:'ai-cover-search',title:game.title,platforms:['Xbox 360','PlayStation 5']});
   test.respond(0,200,{ok:true,coverUrl:foundCover,coverSource:'igdb'});await flush();
   assert.equal(button.disabled,false);assert.match(status.textContent,/Znaleziono okładkę/);
-  assert.equal(test.nodes.coverUrl.value,foundCover);const image=latestImage(test);assert.equal(image.src,foundCover);load(image);
-  assert.equal(test.nodes.coverPreview.src,foundCover);assert.equal(test.nodes.coverPreview.hidden,false);
-  assert.equal(test.requests.length,1,'A matching result must populate the draft without saving it');
+  assert.equal(test.nodes.coverUrl.value,foundCover);load(await previewImage(test,foundCover,1));
+  assert.equal(test.nodes.coverPreview.hidden,false);
+  assert.equal(test.requests.length,2,'A matching result requests a preview without saving it');
   const save=test.nodes.gameForm.onsubmit({preventDefault(){}});
-  const body=JSON.parse(test.requests[1].options.body);assert.equal(body.action,'save');assert.equal(body.game.coverUrl,foundCover);
-  test.respond(1,200,{ok:true,games:[body.game]});await save;
+  const body=JSON.parse(test.requests[2].options.body);assert.equal(body.action,'save');assert.equal(body.game.coverUrl,foundCover);
+  test.respond(2,200,{ok:true,games:[body.game]});await save;
   assertPrivatePreviewCleared(test);assert.equal(status.textContent,'');assert.equal(isVisible(button),false);
   console.log('PASS: manually adding a game supports authenticated, editable AI cover lookup with a preview and an explicit save');
  }
@@ -129,8 +144,8 @@ async function main(){
   assert.equal(isVisible(button), true, 'Editing exposes the same AI cover lookup as adding');
   assert.equal(test.nodes.title.value, edited.title);
   assert.equal(test.nodes.coverUrl.value, originalCover);
-  load(latestImage(test));
-  assert.equal(test.nodes.coverPreview.src, originalCover);
+  assert.equal(test.nodes.coverPreview.src, 'api/games.php?cover='+edited.id);
+  load(test.nodes.coverPreview);
 
   test.fire(button, 'click');
   assert.equal(test.requests.length, 1);
@@ -141,16 +156,15 @@ async function main(){
   await flush();
   assert.match(status.textContent, /Znaleziono okładkę/);
   assert.equal(test.nodes.coverUrl.value, foundCover);
-  load(latestImage(test));
-  assert.equal(test.nodes.coverPreview.src, foundCover);
-  assert.equal(test.requests.length, 1, 'Finding an edit cover must not automatically save it');
+  load(await previewImage(test,foundCover,1));
+  assert.equal(test.requests.length, 2, 'Finding an edit cover must not automatically save it');
 
   const pending = test.nodes.gameForm.onsubmit({preventDefault(){}});
-  assert.equal(test.requests.length, 2);
+  assert.equal(test.requests.length, 3);
   const saved = {...edited, coverUrl: foundCover};
-  assert.deepEqual(JSON.parse(test.requests[1].options.body), {action: 'save', mode: 'edit', game: saved, delta: true},
+  assert.deepEqual(JSON.parse(test.requests[2].options.body), {action: 'save', mode: 'edit', game: saved, delta: true},
    'Explicit save updates the cover while preserving ID, creation time, and all selected platforms');
-  test.respond(1, 200, {ok: true, game: saved});
+  test.respond(2, 200, {ok: true, game: saved});
   await pending;
   assertPrivatePreviewCleared(test);
   assert.equal(isVisible(button), false);
@@ -179,12 +193,14 @@ async function main(){
   assert.equal(test.nodes.coverUrl.value, foundCover);
   test.context.closeModal();
   assertPrivatePreviewCleared(test);
-  assert.equal(test.requests.length, 2, 'Cancelling a draft with a suggested cover must not save it');
+  assert.equal(test.requests.length, 3, 'Cancelling a draft with a suggested cover must not save it');
+  assert.equal(test.requests[2].options.signal.aborted,true,'Closing cancels the unsaved cover request');
   console.log('PASS: lookup replies stay with the correct edit draft even when two games share the same form values');
  }
  {
   const test=manualCoverDraft();const {aiCoverSearch: button,aiCoverSearchStatus: status}=test.nodes;
   const typedCover='https://images.example.invalid/user-supplied-cover.jpg';urlInput(test,typedCover);
+  load(await previewImage(test,typedCover,0));
   for(const [code,result,message] of [
    [200,{ok:true,coverUrl:''},/Nie znaleziono/],
    [200,{ok:true,coverUrl:'',coverSearch:'unavailable'},/chwilowo niedostępne/],
@@ -197,7 +213,8 @@ async function main(){
    assert.match(status.textContent,message);assert.equal(button.disabled,false);
    assert.equal(test.nodes.coverUrl.value,typedCover,'A failed lookup must preserve an existing cover URL');
   }
-  assert.equal(test.images.length,1,'Neither a miss nor an unsafe response starts a new image preview');
+  assert.equal(test.requests.filter(request=>JSON.parse(request.options.body).action==='preview-cover').length,1,
+   'Neither a miss nor an unsafe response starts a new image preview');
   console.log('PASS: empty, unavailable, invalid and failed searches preserve the user’s cover URL and report status');
  }
  {
@@ -368,54 +385,63 @@ async function main(){
  {
   const test=harness();test.seed([]);test.context.openModal();
   for(const unsafe of ['javascript:alert(1)','data:image/svg+xml,synthetic','blob:synthetic']){
-   urlInput(test,unsafe);assert.equal(test.images.length,0,'Unsafe image schemes must not start a loader');
+   urlInput(test,unsafe);assert.equal(test.requests.length,0,'Unsafe image schemes must not start a request');
    assert.equal(test.nodes.coverPreview.hidden,true);assert.equal(test.nodes.coverPreview.getAttribute('src'),null);
   }
   test.nodes.title.value='<img src=x onerror=alert(1)> Synthetic private title';test.fire(test.nodes.title,'input');
   assert.equal(test.nodes.coverPreviewTitle.textContent,test.nodes.title.value);assert.equal(test.nodes.coverPreviewTitle.querySelector('img'),null);
-  urlInput(test,'https://images.example.invalid/synthetic-first.jpg');const image=latestImage(test);
+  const url='https://images.example.invalid/synthetic-first.jpg';
+  urlInput(test,url);const image=await previewImage(test,url);
   assert.equal(test.nodes.coverPreview.hidden,true,'Loading an image must not show a stale previous cover');
   load(image);assert.equal(test.nodes.coverPreview.hidden,false);assert.equal(test.nodes.coverPreviewPlaceholder.hidden,true);
-  assert.equal(test.nodes.coverPreview.src,'https://images.example.invalid/synthetic-first.jpg');
+  assert.match(test.nodes.coverPreview.src,/^blob:/);
   const fail=test.nodes.coverPreview.onerror;assert.equal(typeof fail,'function');fail({target:test.nodes.coverPreview});
   assert.equal(test.nodes.coverPreview.hidden,true);assert.equal(test.nodes.coverPreviewPlaceholder.hidden,false);
   assert.match(test.nodes.coverPreviewStatus.textContent,/Nie udało się/);
   urlInput(test,'');assert.equal(test.nodes.coverPreview.getAttribute('src'),null);assert.equal(test.nodes.coverPreview.hidden,true);
-  assert.equal(test.requests.length,0,'Cover previews must not call the game API');
+  assert.equal(test.requests.length,1,'Cover previews use only the authorized same-origin image API');
   console.log('PASS: cover preview rejects unsafe schemes, handles loading/error/empty states and escapes titles');
  }
  {
   const test=harness();test.seed([]);test.context.openModal();
   test.nodes.coverUrl.value='https://images.example.invalid/synthetic-debounced-old.jpg';test.fire(test.nodes.coverUrl,'input');
   test.nodes.coverUrl.value='https://images.example.invalid/synthetic-debounced-new.jpg';test.fire(test.nodes.coverUrl,'input');
-  assert.equal(test.images.length,0,'Typing must wait for the debounce before starting image work');
-  test.runTimers(200);assert.equal(test.images.length,1,'Rapid edits must coalesce to one image loader');
-  const image=latestImage(test);assert.equal(image.src,'https://images.example.invalid/synthetic-debounced-new.jpg');
+  assert.equal(test.requests.length,0,'Typing must wait for the debounce before starting image work');
+  test.runTimers(200);
+  const image=await previewImage(test,'https://images.example.invalid/synthetic-debounced-new.jpg');
+  assert.equal(test.requests.length,1,'Rapid edits must coalesce to one image request');
   assert.equal(image.referrerPolicy,'no-referrer','Image preview must not transmit the application URL as a referrer');
   const failed=image.onerror;failed.call(image,{target:image});
   assert.equal(test.nodes.coverPreview.getAttribute('src'),null);assert.equal(test.nodes.coverPreviewPlaceholder.hidden,false);
   assert.match(test.nodes.coverPreviewStatus.textContent,/Nie udało się/);
   test.nodes.coverUrl.value='https://images.example.invalid/synthetic-cancelled.jpg';test.fire(test.nodes.coverUrl,'input');
-  test.context.closeModal();test.runTimers(200);assert.equal(test.images.length,1,'Closing cancels pending debounce work');
-  assertPrivatePreviewCleared(test);assert.equal(test.requests.length,0);
+  test.context.closeModal();test.runTimers(200);await flush();
+  assert.equal(test.requests.length,1,'Closing cancels pending debounce work');
+  assertPrivatePreviewCleared(test);
   console.log('PASS: debounce coalesces edits, loader failures fall back, and closing cancels pending image work');
  }
  {
   const test=harness();test.seed([]);test.context.openModal();
-  urlInput(test,'https://images.example.invalid/synthetic-old.jpg');const oldImage=latestImage(test),oldLoad=oldImage.onload,oldError=oldImage.onerror;
-  urlInput(test,'https://images.example.invalid/synthetic-new.jpg');const current=latestImage(test),currentLoad=current.onload;assert.notEqual(current,oldImage);load(current);
+  const oldUrl='https://images.example.invalid/synthetic-old.jpg';
+  const newUrl='https://images.example.invalid/synthetic-new.jpg';
+  urlInput(test,oldUrl);const oldImage=await previewImage(test,oldUrl),oldLoad=oldImage.onload,oldError=oldImage.onerror;
+  urlInput(test,newUrl);const current=await previewImage(test,newUrl),currentLoad=current.onload;load(current);
+  const currentSource=current.src;
   oldImage.naturalWidth=100;oldLoad.call(oldImage,{target:oldImage});oldError.call(oldImage,{target:oldImage});
-  assert.equal(test.nodes.coverPreview.src,'https://images.example.invalid/synthetic-new.jpg');assert.equal(test.nodes.coverPreview.hidden,false);
+  assert.equal(test.nodes.coverPreview.src,currentSource);assert.equal(test.nodes.coverPreview.hidden,false);
   test.context.closeModal();assertPrivatePreviewCleared(test);
   currentLoad.call(current,{target:current});assertPrivatePreviewCleared(test);
-  test.context.openModal({...game,title:'Synthetic later game',coverUrl:'https://images.example.invalid/synthetic-later.jpg'});test.runTimers(200);
-  const later=latestImage(test);load(later);oldLoad.call(oldImage,{target:oldImage});
-  assert.equal(test.nodes.coverPreview.src,'https://images.example.invalid/synthetic-later.jpg');
+  const laterUrl='https://images.example.invalid/synthetic-later.jpg';
+  test.context.openModal({...game,title:'Synthetic later game',coverUrl:laterUrl});
+  const later=await previewImage(test,laterUrl),laterSource=later.src;
+  load(later);oldLoad.call(oldImage,{target:oldImage});
+  assert.equal(test.nodes.coverPreview.src,laterSource);
   console.log('PASS: stale image load/error events cannot replace a newer cover or revive a closed form');
  }
  {
-  const test=harness();test.seed([game]);test.context.openModal({...game,title:'Synthetic private title',coverUrl:'https://images.example.invalid/synthetic-private.jpg'});test.runTimers(200);
-  const image=latestImage(test),staleLoad=image.onload,staleError=image.onerror;
+  const privateGame={...game,title:'Synthetic private title',coverUrl:'https://images.example.invalid/synthetic-private.jpg'};
+  const test=harness();test.seed([privateGame]);test.context.openModal(privateGame);
+  const image=test.nodes.coverPreview,staleLoad=image.onload,staleError=image.onerror;
   const logout=test.context.performLogout();assertPrivatePreviewCleared(test);
   staleLoad.call(image,{target:image});staleError.call(image,{target:image});assertPrivatePreviewCleared(test);
   await flush();assert.equal(test.requests.length,1);assert.equal(JSON.parse(test.requests[0].options.body).action,'logout');

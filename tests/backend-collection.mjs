@@ -46,7 +46,9 @@ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM games').get().n, source.l
 assert.equal(sqlite.prepare('SELECT count(*) AS n FROM upload_chunks').get().n, 0);
 let page = restored;
 const ids = [];
+let sequentialPages = 0;
 for (;;) {
+  sequentialPages++;
   assert(page.games.reduce((bytes, game) => bytes + game.coverUrl.length, 0) <= 512 * 1024);
   ids.push(...page.games.map(game => game.id));
   if (!page.nextGameId) break;
@@ -54,6 +56,36 @@ for (;;) {
 }
 assert.deepEqual(ids, source.map(game => game.id));
 console.log('PASS: a backup larger than 16 MiB and 5,000 games restores atomically and reads back in bounded pages.');
+
+const manifest = await listGamePage(db, '', null, { manifest: true });
+assert.deepEqual(manifest.games, restored.games);
+assert.equal(manifest.collectionVersion, restored.collectionVersion);
+assert.equal(manifest.rangeEnds.length, 4);
+const ranged = await Promise.all(manifest.rangeEnds.map(async (through, index) => {
+  let cursor = index ? manifest.rangeEnds[index - 1] : manifest.nextGameId;
+  const gameIds = [];
+  let pages = 0;
+  while (cursor !== null) {
+    const next = await listGamePage(db, cursor, manifest.collectionVersion, { through });
+    assert.equal(next.throughGameId, through);
+    assert(next.games.length <= 256);
+    assert(next.games.reduce((bytes, game) => bytes + game.coverUrl.length, 0) <= 512 * 1024);
+    gameIds.push(...next.games.map(game => game.id));
+    cursor = next.nextGameId;
+    pages++;
+  }
+  assert.equal(gameIds.at(-1), through);
+  return { gameIds, pages };
+}));
+assert.deepEqual([...manifest.games.map(game => game.id), ...ranged.flatMap(range => range.gameIds)], ids);
+assert(Math.max(...ranged.map(range => range.pages)) * 2 < sequentialPages,
+  'Weighted ranges distribute batches even when the first IDs contain large covers');
+await assert.rejects(listGamePage(db, manifest.nextGameId, manifest.collectionVersion, { through: manifest.nextGameId }),
+  { status: 400, id: 'collection_invalid_page' });
+await assert.rejects(listGamePage(db, '', null, { through: manifest.rangeEnds[0] }),
+  { status: 400, id: 'collection_invalid_page' });
+console.log(`PASS: four weighted ranges rebuild the same snapshot in ${1 + Math.max(...ranged.map(range => range.pages))}`
+  + ` dependent page reads versus ${sequentialPages} sequentially.`);
 
 const duplicate = 'b'.repeat(32);
 await start(duplicate, 2);
@@ -64,6 +96,8 @@ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM games').get().n, source.l
 const pageBeforeMutation = await listGamePage(db);
 await saveGame(db, session, { game: original, delta: true });
 await assert.rejects(listGamePage(db, pageBeforeMutation.nextGameId, pageBeforeMutation.collectionVersion), { id: 'collection_changed' });
+await assert.rejects(listGamePage(db, manifest.nextGameId, manifest.collectionVersion, { through: manifest.rangeEnds[0] }),
+  { status: 409, id: 'collection_changed' });
 console.log('PASS: cross-group duplicates roll the restore back, and mutations invalidate a subsequent read page.');
 
 const legacy = { title: 'Legacy import', platform: ['PC', 'PlayStation 5'] };
