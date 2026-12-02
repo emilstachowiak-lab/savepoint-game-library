@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
-import { passwordHash } from '../backend/auth.mjs';
+import { configuredPasswordHash } from '../backend/auth.mjs';
 import { encoder, randomId } from '../backend/http.mjs';
 
 const { stdin, stdout } = process;
@@ -14,10 +14,12 @@ try {
   stdout.write('Enter your Savepoint password (input is hidden): ');
   const password = await input.question('');
   stdout.write('\n');
-  if (!password || encoder.encode(password).length > 1024) throw new Error('The password must be between 1 and 1024 bytes.');
+  if ([...password].length < 16 || encoder.encode(password).length > 1024) {
+    throw new Error('Use a password with at least 16 characters and at most 1024 UTF-8 bytes.');
+  }
   const salt = randomId(24);
   console.log('APP_PASSWORD_SALT=' + salt);
-  console.log('APP_PASSWORD_HASH=' + await passwordHash(password, salt));
+  console.log('APP_PASSWORD_HASH=' + await configuredPasswordHash(password, salt));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

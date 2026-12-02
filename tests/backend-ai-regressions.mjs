@@ -3,7 +3,8 @@ import { aiAction } from '../backend/ai.mjs';
 import { scanDuplicates } from '../backend/ai-duplicates.mjs';
 import { suggestCovers } from '../backend/catalogues.mjs';
 import { now, sha256 } from '../backend/http.mjs';
-import { uploadAppend, uploadStart } from '../backend/uploads.mjs';
+import { claimPhoto, uploadAppend, uploadStart } from '../backend/uploads.mjs';
+import { onRequest } from '../backend/worker.mjs';
 import { createCandidateScan, nextCandidatePage } from '../public/duplicate-candidates.mjs';
 import { d1Fixture } from './sqlite-d1.mjs';
 
@@ -33,10 +34,10 @@ try {
   }
   {
     const { db } = d1Fixture();
-    const requests = [];
+    const requestedHosts = new Set();
     globalThis.fetch = async (value, options) => {
       const url = new URL(value);
-      requests.push(url.hostname);
+      requestedHosts.add(url.hostname);
       if (url.hostname === 'id.twitch.tv') return Response.json({ access_token: 'synthetic-access-token' });
       if (url.hostname === 'api.igdb.com') return Response.json([
         { name: 'Synthetic Game', slug: 'synthetic-game', cover: { image_id: 'abc' }, platforms: [{ name: 'Xbox Series X|S' }] }
@@ -48,10 +49,10 @@ try {
       }
       assert.equal(url.hostname, 'generativelanguage.googleapis.com');
       const body = JSON.parse(options.body);
-      if (url.pathname.includes('/gemini-3.8-flash:')) {
+      if (url.pathname === '/v1beta/models/gemini-3.8-flash:generateContent') {
         assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'low');
       } else {
-        assert.match(url.pathname, /gemini-2\.5-flash/);
+        assert.equal(url.pathname, '/v1beta/models/gemini-2.5-flash:generateContent');
         assert.equal(body.generationConfig.thinkingConfig, undefined);
       }
       const catalogue = JSON.parse(body.contents[0].parts[0].text);
@@ -63,14 +64,53 @@ try {
       await suggestCovers(db, { ...env, GEMINI_MODEL: model }, state, Date.now() + 12000, true);
       assert.equal(state.candidates[0].coverSource, 'steamgriddb');
     }
-    assert(requests.includes('api.igdb.com'));
+    assert(requestedHosts.has('api.igdb.com'));
     console.log('PASS: incompatible IGDB platform does not hide a validated SteamGridDB cover, and model options remain compatible');
+  }
+  {
+    const { db, sqlite } = d1Fixture();
+    const sessionValue = 'b'.repeat(64);
+    const session = { token: await sha256(sessionValue) };
+    sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)')
+      .run(session.token, now(), now());
+    const workerEnv = { ...env, DB: db, APP_USERNAME: 'synthetic', APP_PASSWORD_SALT: '01'.repeat(24),
+      APP_PASSWORD_HASH: '00'.repeat(32) };
+    const post = (body, format) => onRequest({
+      env: workerEnv,
+      request: new Request('https://example.test/api/games.php', {
+        method: 'POST',
+        headers: { Origin: 'https://example.test', Cookie: `savepoint_cf_session_v1=${sessionValue}`,
+          'Content-Type': 'application/json', ...(format ? { 'X-Savepoint-Upload-Format': format } : {}) },
+        body: JSON.stringify(body),
+      }),
+    });
+    const legacy = await post({ action: 'ai-upload-start', mime: 'image/jpeg', size: 45000 });
+    assert.equal((await legacy.json()).chunkBytes, 45000);
+    const bytes = Buffer.alloc(2 * 1024 * 1024, 17);
+    const start = await post({ action: 'ai-upload-start', mime: 'image/jpeg', size: bytes.length, format: 'large-chunks' });
+    const { uploadId, chunkBytes } = await start.json();
+    assert.equal(chunkBytes, 128 * 1024);
+    const segment = (offset, length = chunkBytes) => ({ action: 'ai-upload-chunk', uploadId,
+      offset, data: bytes.subarray(offset, offset + length).toString('base64') });
+    const format = 'ai-large-chunk';
+    assert.equal((await post(segment(0))).status, 413);
+    assert.equal((await post(segment(0, chunkBytes + 1), format)).status, 400);
+    for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
+      const request = segment(offset);
+      assert.equal((await (await post(request, format)).json()).offset, offset + chunkBytes);
+      if (offset === 0) assert.equal((await (await post(request, format)).json()).offset, chunkBytes);
+    }
+    assert.equal(sqlite.prepare('SELECT count(*) AS count FROM upload_chunks WHERE upload_id = ?').get(uploadId).count, 16);
+    assert.deepEqual(Buffer.from((await claimPhoto(db, session, uploadId)).bytes), bytes);
+    sqlite.close();
+    console.log('PASS: photo upload negotiates larger chunks, retains legacy support and retries, and transfers 2 MiB in 16 chunks');
   }
   {
     const { db, sqlite } = d1Fixture();
     const sessionValue = 'a'.repeat(64);
     const session = { token: await sha256(sessionValue), authenticated_at: now(), activity_at: now() };
-    sqlite.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(session.token, session.authenticated_at, session.activity_at);
+    sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)')
+      .run(session.token, session.authenticated_at, session.activity_at);
     const request = new Request('https://example.test/api/games.php', {
       headers: { Cookie: `savepoint_cf_session_v1=${sessionValue}` }
     });
@@ -92,12 +132,17 @@ try {
     await assert.rejects(recognize(), { status: 503 });
     assert.equal(sqlite.prepare('SELECT state FROM uploads WHERE id = ?').get(uploadId).state, 'uploading');
     assert.equal(sqlite.prepare('SELECT count(*) AS count FROM upload_chunks WHERE upload_id = ?').get(uploadId).count, 1);
+    sqlite.prepare('UPDATE uploads SET expires = ? WHERE id = ?').run(now() + 2, uploadId);
     const pending = recognize();
     await started;
+    assert(sqlite.prepare('SELECT expires FROM uploads WHERE id = ?').get(uploadId).expires >= now() + 70,
+      'Active recognition survives the original upload expiry');
     await assert.rejects(recognize(), { status: 409, id: 'ai_upload_busy' });
     release();
     assert.deepEqual(await pending, { candidates: [], notes: 'Synthetic test' });
     assert.deepEqual(await recognize(), { candidates: [], notes: 'Synthetic test' });
+    assert(sqlite.prepare('SELECT expires FROM uploads WHERE id = ?').get(uploadId).expires >= now() + 119,
+      'Completed recognition can replay after the original upload expiry');
     assert.equal(sqlite.prepare('SELECT count(*) AS count FROM upload_chunks WHERE upload_id = ?').get(uploadId).count, 0);
     assert.equal(calls, 2);
     console.log('PASS: recognition retries need no re-upload, concurrent retries are guarded, success discards bytes and can replay');

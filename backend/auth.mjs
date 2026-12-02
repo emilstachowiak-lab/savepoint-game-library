@@ -1,4 +1,4 @@
-import { check, encoder, fail, failedCheck, hex, now, randomId, sha256, sql, validText } from './http.mjs';
+import { check, encoder, fail, failedCheck, hex, now, randomId, readBounded, sha256, sql, validText } from './http.mjs';
 import { notifyLogin } from './login-notification.mjs';
 
 const cookieName = 'savepoint_cf_session_v1';
@@ -8,6 +8,8 @@ const localhost = hostname => ['localhost', '127.0.0.1', '[::1]'].includes(hostn
 const testSecret = '1x0000000000000000000000000000000AA';
 const testSite = '1x00000000000000000000AA';
 const secureAttributes = 'Path=/; HttpOnly; SameSite=Strict; Secure';
+const newestCredential = 'SELECT generation, fingerprint FROM auth_credentials ORDER BY generation DESC LIMIT 1';
+const logoutIdentity = token => sha256('savepoint-logout-v1:' + token);
 
 export function validateTransport(request, url, env) {
   const local = env.LOCAL_DEVELOPMENT === '1' && localhost(url.hostname);
@@ -44,23 +46,34 @@ async function sessionToken(request) {
   return /^[a-f0-9]{64}$/.test(value) ? sha256(value) : null;
 }
 
-const alive = 'token = ? AND activity_at > ? AND authenticated_at > ?';
+const alive = `token = ? AND activity_at > ? AND authenticated_at > ? AND credential_generation =
+  coalesce((SELECT max(generation) FROM auth_credentials), 1)`;
+const rememberCredential = (db, fingerprint) => sql(db,
+  'INSERT INTO auth_credentials(fingerprint) VALUES (?) ON CONFLICT(fingerprint) DO NOTHING', fingerprint);
+const credentialFingerprint = env => sha256(JSON.stringify([env.APP_USERNAME, env.APP_PASSWORD_SALT, env.APP_PASSWORD_HASH]));
+
 export function sessionGuard(db, session) {
   const time = now();
   return check(db, `EXISTS(SELECT 1 FROM sessions WHERE ${alive})`,
     session.token, time - idleSeconds, time - maxSeconds);
 }
 
-export async function getSession(db, request, { touch = false, passive = false } = {}) {
+export async function getSession(db, request, { env, touch = false, passive = false } = {}) {
   const token = await sessionToken(request);
   if (!token) return null;
   const time = now();
-  const command = touch
-    ? sql(db, `UPDATE sessions SET activity_at = max(activity_at, ?) WHERE ${alive}
-        RETURNING token, authenticated_at, activity_at`, time, token, time - idleSeconds, time - maxSeconds)
-    : sql(db, `SELECT token, authenticated_at, activity_at FROM sessions WHERE ${alive}`,
-      token, time - idleSeconds, time - maxSeconds);
-  const session = await command.first();
+  const credentials = env && accountConfig(env);
+  const fingerprint = credentials && await credentialFingerprint(env);
+  const active = fingerprint ? ` AND (SELECT fingerprint FROM (${newestCredential})) = ?` : '';
+  const args = [token, time - idleSeconds, time - maxSeconds, ...(fingerprint ? [fingerprint] : [])];
+  const commands = [];
+  // The first valid configuration adopts sessions created before the migration.
+  // A known older fingerprint can never become current again by receiving traffic.
+  if (fingerprint) commands.push(rememberCredential(db, fingerprint));
+  if (touch) commands.push(sql(db, `UPDATE sessions SET activity_at = ? WHERE ${alive}${active} AND activity_at <= ?`,
+    time, ...args, time - 10));
+  const read = sql(db, `SELECT token, authenticated_at, activity_at FROM sessions WHERE ${alive}${active}`, ...args);
+  const session = commands.length ? (await db.batch([...commands, read])).at(-1).results[0] ?? null : await read.first();
   if (passive && session) {
     const rate = await reserve(db, 'session:' + token, time, 31, 60, 60, 60);
     if (!rate.accepted) fail(429, 'session_checks_rate_limited', {}, rate.retry);
@@ -68,25 +81,31 @@ export async function getSession(db, request, { touch = false, passive = false }
   return session;
 }
 
-export function sessionMetadata(session) {
+export async function sessionMetadata(session) {
   return {
     authenticatedAt: session.authenticated_at,
     lastActivityAt: session.activity_at,
     idleExpiresAt: session.activity_at + idleSeconds,
     absoluteExpiresAt: session.authenticated_at + maxSeconds,
+    logoutId: await logoutIdentity(session.token),
     serverNow: now(),
   };
 }
 
-export async function logout(db, request) {
+export async function logout(db, request, body = {}) {
   const token = await sessionToken(request);
-  if (token) {
-    await db.batch([
-      sql(db, 'DELETE FROM uploads WHERE owner = ?', token),
-      sql(db, 'DELETE FROM sessions WHERE token = ?', token),
-    ]);
+  const bound = Object.hasOwn(body, 'logoutId');
+  if (bound && (!token || typeof body.logoutId !== 'string' || body.logoutId !== await logoutIdentity(token))) {
+    return { revoked: false };
   }
-  return `${cookieName}=; ${secureAttributes}; Max-Age=0`;
+  const result = token && await db.batch([
+    sql(db, 'DELETE FROM uploads WHERE owner = ?', token),
+    sql(db, 'DELETE FROM sessions WHERE token = ?', token),
+  ]);
+  // Scoped logout leaves the now unusable cookie alone. An older response
+  // cannot clear the cookie that a concurrent sign-in has just set.
+  return { revoked: Boolean(result?.[1].meta.changes),
+    ...(bound ? {} : { cookie: `${cookieName}=; ${secureAttributes}; Max-Age=0` }) };
 }
 
 function clientIp(request) {
@@ -133,7 +152,7 @@ async function verifyCaptcha(env, url, body) {
       await result.body?.cancel();
       return null;
     }
-    const data = await result.json();
+    const data = JSON.parse(new TextDecoder().decode(await readBounded(result.body, 16384)));
     if (data.success === true) {
       return data.hostname === url.hostname && data.action === 'login'
         || env.TURNSTILE_SECRET_KEY === testSecret && localhost(url.hostname)
@@ -148,18 +167,24 @@ async function verifyCaptcha(env, url, body) {
 }
 
 function accountConfig(env) {
+  const configured = env.APP_PASSWORD_HASH ?? '';
+  const modern = /^pbkdf2-sha512:100000:([a-f0-9]{64})$/.exec(configured);
   if (!validText(env.APP_USERNAME, 128) || encoder.encode(env.APP_USERNAME).length > 128
     || !/^(?:[a-f0-9]{2}){16,64}$/.test(env.APP_PASSWORD_SALT ?? '')
-    || !/^[a-f0-9]{64}$/.test(env.APP_PASSWORD_HASH ?? '')) {
+    || !modern && !/^[a-f0-9]{64}$/.test(configured)) {
     fail(503, 'invalid_app_account_configuration');
   }
+  return { digest: modern ? 'SHA-512' : 'SHA-256', expected: modern?.[1] ?? configured };
 }
 
-export async function passwordHash(password, saltHex) {
+export async function passwordHash(password, saltHex, digest = 'SHA-256') {
   const salt = Uint8Array.from(saltHex.match(/../g), pair => parseInt(pair, 16));
   const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
-  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256));
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: digest, salt, iterations: 100000 }, key, 256));
 }
+
+export const configuredPasswordHash = async (password, salt) =>
+  'pbkdf2-sha512:100000:' + await passwordHash(password, salt, 'SHA-512');
 
 function equal(a, b) {
   let mismatch = a.length ^ b.length;
@@ -174,15 +199,20 @@ export function challenge(env, url) {
 }
 
 export async function login({ db, request, url, env, context, body, listGames, previous }) {
-  const captcha = challenge(env, url);
+  const captcha = captchaConfig(env, url);
+  const { digest, expected } = accountConfig(env);
   const time = now();
   const ip = clientIp(request);
+  const username = typeof body.username === 'string' ? body.username : '';
+  const usernameMatch = equal(username, env.APP_USERNAME);
   const [ipKey, accountKey] = await Promise.all([
     sha256(`${env.APP_PASSWORD_HASH}:ip:${ip}`),
     sha256(`${env.APP_PASSWORD_HASH}:account:${env.APP_USERNAME.toLowerCase()}`),
   ]);
-  const [requestKey, captchaKey, failureKey, userKey] =
-    ['login:', 'captcha:', 'ip:', 'account:'].map((prefix, index) => prefix + (index === 3 ? accountKey : ipKey));
+  const requestKey = 'login:' + ipKey;
+  const captchaKey = 'captcha:' + ipKey;
+  const failureKey = 'ip:' + ipKey;
+  const userKey = usernameMatch ? 'account:' + accountKey : 'other-account:' + ipKey;
   const retries = await Promise.all([captchaKey, failureKey, userKey].map(key => retryFor(db, key, time)));
   if (retries[0]) fail(429, 'failed_verifications_rate_limited', { captcha }, retries[0]);
   if (retries[1] || retries[2]) fail(429, 'failed_logins_rate_limited', { captcha }, Math.max(...retries));
@@ -215,11 +245,10 @@ export async function login({ db, request, url, env, context, body, listGames, p
     fail(429, 'failed_logins_rate_limited', { captcha }, Math.max(1, ...retries));
   }
 
-  const username = typeof body.username === 'string' ? body.username : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const match = password && encoder.encode(password).length <= 1024
-    && equal(await passwordHash(password, env.APP_PASSWORD_SALT), env.APP_PASSWORD_HASH);
-  if (!match || !equal(username, env.APP_USERNAME)) {
+    && equal(await passwordHash(password, env.APP_PASSWORD_SALT, digest), expected);
+  if (!match || !usernameMatch) {
     if (retry) fail(429, 'failed_logins_rate_limited', { captcha }, retry);
     fail(401, 'invalid_credentials', { captcha });
   }
@@ -229,7 +258,9 @@ export async function login({ db, request, url, env, context, body, listGames, p
   const token = await sha256(value);
   const issued = now();
   const session = { token, authenticated_at: issued, activity_at: issued };
-  const commands = [];
+  const fingerprint = await credentialFingerprint(env);
+  const commands = [rememberCredential(db, fingerprint),
+    check(db, `EXISTS(SELECT 1 FROM (${newestCredential}) WHERE fingerprint = ?)`, fingerprint)];
   if (previous) {
     commands.push(sessionGuard(db, previous),
       sql(db, 'DELETE FROM uploads WHERE owner = ?', previous.token),
@@ -238,7 +269,8 @@ export async function login({ db, request, url, env, context, body, listGames, p
   commands.push(
     sql(db, 'DELETE FROM sessions WHERE activity_at <= ?', issued - idleSeconds),
     sql(db, 'DELETE FROM rate_limits WHERE bucket IN (?, ?, ?) OR started_at < ?', captchaKey, failureKey, userKey, issued - 86400),
-    sql(db, 'INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)', token, issued, issued),
+    sql(db, `INSERT INTO sessions(token, authenticated_at, activity_at, credential_generation)
+      SELECT ?, ?, ?, generation FROM (${newestCredential})`, token, issued, issued),
   );
   try {
     await db.batch(commands);

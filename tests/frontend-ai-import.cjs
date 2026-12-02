@@ -17,19 +17,21 @@ function jpegHeader(width, height, type = 'image/jpeg') {
     height >> 8, height & 255, width >> 8, width & 255, 3, 255, 217)], { type });
 }
 
-function setup({ existing = [], language = 'pl', camera, bitmap } = {}) {
+function setup({ existing = [], language = 'pl', camera, bitmap, decoder, observer, photoBytes = 50000 } = {}) {
   const test = harness();
   test.seed(existing);
   const calls = [], notices = [], saved = [], encoders = [], streams = [];
   let sequence = 0, active = true, currentLanguage = language;
-  const bytes = Uint8Array.from({ length: 50000 }, (_, index) => index % 251);
+  const bytes = Uint8Array.from({ length: photoBytes }, (_, index) => index % 251);
   const originalCreate = test.document.createElement;
   test.document.createElement = tag => {
     if (tag !== 'canvas') return originalCreate(tag);
     const canvas = { width: 1, height: 1, draws: [], getContext() {
       return { fillRect() {}, drawImage: (...args) => canvas.draws.push(args) };
     }, toBlob(callback, type) {
-      callback({ type, size: bytes.length, arrayBuffer: async () => bytes.slice().buffer });
+      const file = jpegHeader(canvas.width, canvas.height, type);
+      file.arrayBuffer = async () => bytes.slice().buffer;
+      callback(file);
     } };
     encoders.push(canvas);
     return canvas;
@@ -38,6 +40,8 @@ function setup({ existing = [], language = 'pl', camera, bitmap } = {}) {
   test.context.btoa = value => Buffer.from(value, 'binary').toString('base64');
   test.context.crypto = { randomUUID() { return '00000000-0000-4000-8000-' + String(++sequence).padStart(12, '0'); } };
   test.context.createImageBitmap = bitmap || (async () => ({ width: 2400, height: 1800, close() {} }));
+  test.context.ImageDecoder = decoder;
+  test.context.IntersectionObserver = observer;
   test.context.navigator = { mediaDevices: camera ? { getUserMedia: async constraints => {
     assert.equal(constraints.audio, false);
     assert.equal(constraints.video.facingMode.ideal, 'environment');
@@ -57,8 +61,8 @@ function setup({ existing = [], language = 'pl', camera, bitmap } = {}) {
     }));
   const controller = test.context.window.SavepointAiImport.create({
     button, backdrop,
-    request(body, generation, signal) {
-      const call = { body, generation, signal, ...deferred() }; calls.push(call); return call.promise;
+    request(body, generation, signal, transportOptions) {
+      const call = { body, generation, signal, transportOptions, ...deferred() }; calls.push(call); return call.promise;
     },
     ensureReady: async () => {}, getGeneration: () => 0, isCurrent: generation => active && generation === 0,
     getGames: () => existing, getLanguage: () => currentLanguage,
@@ -72,7 +76,7 @@ function setup({ existing = [], language = 'pl', camera, bitmap } = {}) {
     assert.equal(calls.at(-1).body.action, 'ai-status');
     calls.at(-1).resolve({ available }); await opening;
   }
-  async function photo(file = { type: 'image/jpeg', size: 100000 }) {
+  async function photo(file = jpegHeader(2400, 1800)) {
     const input = query('#aiImportFile'); input.files = [file];
     test.fire(input, 'change'); await flush();
   }
@@ -82,6 +86,7 @@ function setup({ existing = [], language = 'pl', camera, bitmap } = {}) {
     start.resolve({ uploadId, offset: 0, chunkBytes: 32768 }); await flush();
     while (calls.at(-1).body.action === 'ai-upload-chunk') {
       const chunk = calls.at(-1);
+      assert.equal(chunk.transportOptions.largeAiChunk, false);
       const decoded = Buffer.from(chunk.body.data, 'base64');
       assert(decoded.length <= 32768);
       assert(new TextEncoder().encode(JSON.stringify(chunk.body)).length < 65536);
@@ -163,18 +168,43 @@ async function main() {
     console.log('PASS: metadata-free resized preview, bounded chunk upload and multi-game recognition never add games automatically');
   }
   {
+    const test=setup({photoBytes:150000});
+    await test.open();await test.photo();
+    test.fire(test.query('#aiImportAnalyze'),'click');await flush();
+    const start=test.calls.at(-1);
+    assert.equal(start.body.format,'large-chunks');
+    start.resolve({uploadId,offset:0,chunkBytes:131072});await flush();
+    for (const [offset,length] of [[0,131072],[131072,18928]]) {
+      const chunk=test.calls.at(-1);
+      assert.equal(chunk.body.action,'ai-upload-chunk');
+      assert.equal(chunk.transportOptions.largeAiChunk,true);
+      assert.equal(chunk.body.offset,offset);
+      assert.equal(Buffer.from(chunk.body.data,'base64').length,length);
+      assert(new TextEncoder().encode(JSON.stringify(chunk.body)).length<196608);
+      chunk.resolve({offset:offset+length});await flush();
+    }
+    const recognition=test.calls.at(-1);
+    assert.equal(recognition.body.action,'ai-recognize');
+    recognition.resolve({candidates:[firstGame]});await flush();
+    assert.equal(test.card(0).querySelector('input[data-ai-field="title"]').value,firstGame.title);
+    test.controller.destroy();
+    console.log('PASS: negotiated photo upload uses large chunks and keeps the mode for the shorter final chunk');
+  }
+  {
     const decodeOptions = [];
     let closed = 0;
-    const test = setup({ bitmap(_file, options) {
-      decodeOptions.push(options);
-      // The browser reports oriented dimensions for a portrait JPEG.
-      return Promise.resolve({ width: 1600, height: 2133, close() { closed++; } });
-    } });
+    const test = setup({
+      decoder: class {
+        constructor(options) { decodeOptions.push(options); }
+        async decode() { return { image: { displayWidth: 1600, displayHeight: 2133, close() { closed++; } } }; }
+        close() {}
+      },
+      bitmap() { assert.fail('A large photo must never fall back to a full-size bitmap decoder'); }
+    });
     await test.open();
     for (const size of [[8064, 6048], [12000, 9000], [16320, 12240]]) await test.photo(jpegHeader(...size, ''));
     assert.equal(decodeOptions.length, 3);
-    assert(decodeOptions.every(options => options.imageOrientation === 'from-image'
-      && options.resizeWidth === 1600 && options.resizeQuality === 'high'));
+    assert(decodeOptions.every(options => options.desiredWidth === 3200 && options.desiredHeight === 2400));
     assert(test.encoders.every(canvas => canvas.draws[0][3] === 1200 && canvas.draws[0][4] === 1600));
     assert.equal(closed, 3);
     assert.equal(test.calls.length, 1, 'Preparation does not upload the source file');
@@ -183,6 +213,16 @@ async function main() {
     assert.match(test.query('#aiImportStatus').textContent, /200 MP/);
     test.controller.destroy();
     console.log('PASS: large JPEG headers request an oriented downsized bitmap and the 200 MP limit is enforced before decoding');
+  }
+  {
+    const test = setup({ bitmap() { assert.fail('Dimension validation must precede fallback decoding'); } });
+    await test.open();
+    await test.photo(jpegHeader(8064, 6048));
+    assert.equal(test.query('#aiImportAnalyze').disabled, true);
+    await test.photo(new Blob(['unrecognized image'], { type: 'image/jpeg' }));
+    assert.equal(test.query('#aiImportAnalyze').disabled, true);
+    test.controller.destroy();
+    console.log('PASS: oversize fallback and unverified dimensions are rejected before decoding');
   }
   {
     const test = setup(); await test.open(); await test.photo(); await test.identify();
@@ -632,6 +672,26 @@ async function main() {
     console.log('PASS: skipped games, replacement photos, close and expired sessions cancel preview work and discard private cover URLs');
   }
   {
+    let visibility;
+    const observed = new Set();
+    const test = setup({ observer: class {
+      constructor(callback) { visibility = callback; }
+      observe(element) { observed.add(element); }
+      unobserve(element) { observed.delete(element); }
+    } });
+    await test.open(); await test.photo();
+    await test.identify([firstGame,secondGame].map((game,index)=>({...game,coverUrl:'https://example.invalid/'+index+'.jpg'})));
+    assert.equal(test.images.length,0);
+    assert.equal(observed.size,2);
+    const first=test.preview(0).frame;
+    visibility([{target:first,isIntersecting:true}]);
+    assert.equal(test.images.length,1);
+    assert.equal(observed.size,1);
+    test.controller.close();
+    assert.equal(observed.size,0);
+    console.log('PASS: AI cover candidates request only visible previews and stop observing on close');
+  }
+  {
     const test = setup(); await test.open(); await test.photo();
     const candidates = Array.from({ length: 32 }, (_, index) => ({ ...firstGame, title: `Synthetic game ${index}` }));
     await test.identify(candidates);
@@ -652,6 +712,8 @@ async function main() {
     test.confirm(); test.clickSave(); await flush();
     assert(!test.calls.some(call => call.body.action === 'ai-add'));
     assert(test.field(0, 'title').validationMessage);
+    assert.equal(test.document.activeElement, test.field(0, 'title'));
+    assert.equal(test.field(0, 'title').disabled, false);
     test.field(0, 'title').value = 'Synthetic fixed title'; test.fire(test.field(0, 'title'), 'input');
     test.field(0, 'coverUrl').value = 'https://user:password@invalid.example/cover.jpg'; test.fire(test.field(0, 'coverUrl'), 'input');
     test.confirm(); test.clickSave(); await flush();

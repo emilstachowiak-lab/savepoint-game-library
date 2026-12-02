@@ -65,3 +65,29 @@ vm.runInContext('titleCollator=undefined;',test.context);
 for(const a of titles)for(const b of titles)
  assert.equal(Math.sign(test.context.compareGameTitles({game:{title:a}},{game:{title:b}})),Math.sign(a.localeCompare(b,'pl')));
 console.log('PASS: cached Polish collation matches localeCompare for 841 Unicode pairs and retains its fallback');
+
+{
+  const large=harness();
+  const frames=[];
+  large.context.requestAnimationFrame=callback=>frames.push(callback);
+  large.seed(Array.from({length:400},(_,index)=>({
+    ...fixtures[0],id:String(index),title:'Game '+index,coverUrl:'',
+  })));
+  large.context.render();
+  assert.equal(large.nodes.grid.children.length,100);
+  assert.match(large.nodes.count.textContent,/400/);
+  while(frames.length) frames.shift()();
+  assert.equal(large.nodes.grid.children.length,400);
+  const card=large.nodes.grid.firstElementChild;
+  large.nodes.search.value='absent';large.fire(large.nodes.search,'input');
+  large.nodes.search.value='Game 0';large.fire(large.nodes.search,'input');
+  assert.equal(frames.length,1,'Coalesce a burst of search events into one render');
+  frames.shift()();
+  assert.equal(large.nodes.grid.children.length,1);
+  assert.equal(large.nodes.grid.firstElementChild,card);
+  large.nodes.search.value='';large.context.render();
+  large.context.clearPrivateData();
+  while(frames.length) frames.shift()();
+  assert.equal(large.nodes.grid.children.length,0,'A pending frame cannot restore content after logout');
+  console.log('PASS: large collections mount in batches, coalesce search and cancel stale frame work');
+}

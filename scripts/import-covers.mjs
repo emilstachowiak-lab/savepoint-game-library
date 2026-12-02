@@ -1,7 +1,7 @@
 import { access, readdir, readFile, stat } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { MAX_COVER_BYTES, validatedCoverInfo } from '../backend/images.mjs';
+import { IMPORTED_COVER_DISPOSITION, MAX_COVER_BYTES, validatedCoverInfo } from '../backend/images.mjs';
 
 const [directory, bucket, option] = process.argv.slice(2);
 if (!directory || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket ?? '')
@@ -32,16 +32,19 @@ for (const entry of await readdir(root, { withFileTypes: true })) {
   if (!entry.isFile() || !/^[a-f0-9]{64}\.img$/.test(entry.name)) continue;
   const file = join(root, entry.name);
   const size = (await stat(file)).size;
-  const image = size && size <= MAX_COVER_BYTES ? validatedCoverInfo(await readFile(file)) : null;
+  const bytes = size && size <= MAX_COVER_BYTES ? await readFile(file) : null;
+  const image = bytes && validatedCoverInfo(bytes);
   if (!image) {
     skipped++;
     continue;
   }
   const [command, ...commandArgs] = wranglerCommand;
+  // Wrangler exposes standard metadata fields for both local and remote
+  // objects. Send the actual validated bytes and name their validation version.
   const result = spawnSync(command,
     [...commandArgs, 'wrangler@4', 'r2', 'object', 'put', bucket + '/covers/' + entry.name,
-      '--file', file, '--content-type', image.type, option],
-    { stdio: 'inherit' });
+      '--pipe', '--content-type', image.type, '--content-disposition', IMPORTED_COVER_DISPOSITION, option],
+    { input: bytes, stdio: ['pipe', 'inherit', 'inherit'] });
   if (result.status !== 0) {
     console.error('Import stopped. Running the command again uses the same object keys.');
     process.exit(1);

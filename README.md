@@ -68,6 +68,7 @@ In your Pages project, set the **Production** Functions compatibility date to `2
 | `TURNSTILE_SITE_KEY` | Text | Public site key for your Turnstile widget |
 | `TURNSTILE_SECRET_KEY` | Secret | Private secret key for the same widget |
 | `APP_ORIGIN` | Text | Optional production origin, such as `https://savepoint.example.com`, with no trailing slash. Set it to restrict the API to a single origin. |
+| `COVER_BACKUP_ALLOWED_HOSTS` | Text | Optional comma-separated list of trusted HTTPS hostnames for storing private cover copies. The list applies to the source and each redirect. The app can still display an external cover when a private copy is unavailable. |
 
 ### 4. Enable AI and email notifications
 
@@ -99,7 +100,7 @@ If you enable preview deployments, configure preview credentials and storage sep
 
 ### Update an existing deployment
 
-Apply the pending D1 migrations from the updated checkout before pushing it to the production branch. Savepoint uses `0002_collection_revision.sql` to keep collection pages consistent while the library changes.
+Apply the pending D1 migrations from the updated checkout before merging it into the production branch. The transfer, authentication, and cover-usage migrations add fields and tables that the preceding release can ignore during a rollback. A deliberately restored password needs a newly generated salt and hash so its retired credential fingerprint stays retired.
 
 ```bash
 npx wrangler@4 d1 migrations apply DB --remote --config wrangler.cleanup.local.jsonc

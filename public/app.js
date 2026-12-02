@@ -220,16 +220,21 @@ function useOriginalCover(image, state) {
   state.local = false;
   image.src = state.url;
 }
-function trackCoverImages() {
-  const images = new Set($('grid').querySelectorAll('img.cover-image[data-cover-id]'));
-  for (const [image, state] of coverImageStates) {
-    if (images.has(image)) continue;
-    coverVisibilityObserver?.unobserve(image);
-    clearTimeout(state.timer);
-    state.timer = null;
-    state.visible = false;
-    clearCoverProbe(state);
-    coverImageStates.delete(image);
+function trackCoverImages(cards = null, prune = true) {
+  const grid = $('grid');
+  const selector = 'img.cover-image[data-cover-id]';
+  const images = cards ? cards.flatMap(card => [...card.querySelectorAll(selector)])
+    : new Set(grid.querySelectorAll(selector));
+  if (prune) {
+    for (const [image, state] of coverImageStates) {
+      if (cards ? grid.contains(image) : images.has(image)) continue;
+      coverVisibilityObserver?.unobserve(image);
+      clearTimeout(state.timer);
+      state.timer = null;
+      state.visible = false;
+      clearCoverProbe(state);
+      coverImageStates.delete(image);
+    }
   }
   // A lazy image has no reliable loadstart event. Start its watchdog only
   // after it has become visible.
@@ -449,6 +454,14 @@ function gamePlatforms(value) {
 let collectionMetadataCache = null;
 let renderedCollectionMetadata = null;
 let renderedEmptyState = '';
+let renderedGridEntries = null;
+let gridRenderVersion = 0;
+let gridRenderPending = false;
+let searchFramePending = false;
+const LARGE_GRID_SIZE = 320;
+const GRID_BATCH_SIZE = 100;
+const MAX_DETACHED_GRID_CARDS = 640;
+const detachedGridCards = new Set();
 let coverflow;
 let coverflowModule;
 let coverflowLoading = false;
@@ -1018,19 +1031,22 @@ function renderCoverflow(grid, list, platform, platforms) {
 // Refresh summaries and filter options when the collection or language
 // changes. Build the visible grid from the current query and cached cards.
 function render() {
+  const version = ++gridRenderVersion;
+  const wasRendering = gridRenderPending;
+  gridRenderPending = false;
   const query = $('search').value.toLocaleLowerCase('pl');
-  const platformFilter = $('platformFilter').value;
+  const platformSelect = $('platformFilter');
   const editionFilter = $('editionFilter').value;
   const statusFilter = $('statusFilter').value;
   const sort = $('sort').value;
   const collection = getCollectionMetadata();
+  const largeGrid = collection.entries.length > LARGE_GRID_SIZE && typeof requestAnimationFrame === 'function';
   scheduleCoverBackups(collection);
   if (renderedCollectionMetadata !== collection) {
     $('gameTitleSuggestions').innerHTML = collection.titleOptions;
-    const select = $('platformFilter');
-    const oldPlatform = select.value;
-    select.innerHTML = collection.platformOptions;
-    if (collection.platforms.includes(oldPlatform)) select.value = oldPlatform;
+    const oldPlatform = platformSelect.value;
+    platformSelect.innerHTML = collection.platformOptions;
+    platformSelect.value = collection.platforms.includes(oldPlatform) ? oldPlatform : '';
     const total = games.length;
     const gameUnit = uiText(total === 1 ? 'gra' : total > 1 && total < 5 ? 'gry' : 'gier', total === 1 ? 'game' : 'games');
     $('statTotal').innerHTML = `${total} <small>${gameUnit}</small>`;
@@ -1038,6 +1054,7 @@ function render() {
     $('statDone').innerHTML = `${collection.doneCount} <small>${uiText('gier', collection.doneCount === 1 ? 'game' : 'games')}</small>`;
     renderedCollectionMetadata = collection;
   }
+  const platformFilter = platformSelect.value;
   const sortedEntries = collection.sortedEntries.get(sort);
   const list = (sortedEntries ?? collection.entries).filter(entry =>
     (!query || entry.searchText.includes(query)) &&
@@ -1055,11 +1072,30 @@ function render() {
     list.length === 1 ? 'GAME' : 'GAMES');
   $('count').textContent = `${list.length} ${resultUnit}`;
   const grid = $('grid');
+  function retainDetachedCards(visibleEntries) {
+    if (!largeGrid) return;
+    const visible = new Set(visibleEntries);
+    for (const entry of visible) detachedGridCards.delete(entry);
+    const previous = renderedGridEntries ?? [];
+    for (let index = previous.length - 1; index >= 0; index--) {
+      const entry = previous[index];
+      if (entry.card && !visible.has(entry)) detachedGridCards.add(entry);
+    }
+    for (const entry of detachedGridCards) {
+      if (detachedGridCards.size <= MAX_DETACHED_GRID_CARDS) break;
+      entry.card = null;
+      detachedGridCards.delete(entry);
+    }
+  }
   if (is3dTheme() && renderCoverflow(grid, list, platformFilter, collection.platforms)) {
+    retainDetachedCards([]);
     renderedEmptyState = '';
+    renderedGridEntries = null;
     return;
   }
   if (!list.length) {
+    retainDetachedCards([]);
+    renderedGridEntries = null;
     const isEmpty = !games.length;
     const emptyState = `${uiLanguage}:${isEmpty}`;
     if (renderedEmptyState === emptyState) return;
@@ -1082,23 +1118,36 @@ function render() {
     return;
   }
   renderedEmptyState = '';
-  const nodes = list.map(entry => {
-    if (!entry.card) {
-      const container = document.createElement('div');
-      container.innerHTML = renderGameCard(entry);
-      entry.card = container.firstElementChild;
-    }
-    return entry.card;
-  });
-  // Keep the cards that remain visible mounted. Updating a filter must not
-  // restart their images or blur their controls when their position is stable.
-  const wanted = new Set(nodes);
+  const previous = renderedGridEntries;
+  if (!wasRendering && previous?.length === list.length && list.every((entry, index) => entry === previous[index])) return;
+  retainDetachedCards(list);
+  renderedGridEntries = list;
+  const wanted = new Set(list.map(entry => entry.card).filter(Boolean));
   for (const child of [...grid.children]) if (!wanted.has(child)) child.remove();
-  nodes.forEach((node, index) => {
-    const current = grid.children[index] ?? null;
-    if (current !== node) grid.insertBefore(node, current);
-  });
-  trackCoverImages();
+
+  function mountCards(start) {
+    if (version !== gridRenderVersion || privacySuspended || logoutPending) return;
+    const end = largeGrid ? Math.min(start + GRID_BATCH_SIZE, list.length) : list.length;
+    const changed = [];
+    for (let index = start; index < end; index++) {
+      const entry = list[index];
+      if (!entry.card) {
+        const container = document.createElement('div');
+        container.innerHTML = renderGameCard(entry);
+        entry.card = container.firstElementChild;
+      }
+      const current = grid.children[index] ?? null;
+      if (current !== entry.card) {
+        if (largeGrid && entry.card.parentElement !== grid) changed.push(entry.card);
+        grid.insertBefore(entry.card, current);
+      }
+    }
+    if (largeGrid) trackCoverImages(changed, start === 0);
+    else trackCoverImages();
+    gridRenderPending = end < list.length;
+    if (gridRenderPending) requestAnimationFrame(() => mountCards(end));
+  }
+  mountCards(0);
 }
 // Reference only known SVG symbols from the page's icon sprite.
 const AERO_ICON_NAMES = new Set([
@@ -1453,6 +1502,10 @@ function clearPrivateData() {
   clearCoverBackups();
   pendingGameDeletes.clear();
   games = [];
+  gridRenderVersion++;
+  gridRenderPending = false;
+  renderedGridEntries = null;
+  detachedGridCards.clear();
   collectionMetadataCache = null;
   renderedCollectionMetadata = null;
   renderedEmptyState = '';
@@ -1515,6 +1568,7 @@ function showLogoutStatus(error = null) {
 // A restored cookie must not bypass the fresh-login marker. Keep the screen
 // locked until the server confirms logout and the user logs in again.
 function lockUnexpectedSession() {
+  storeLogoutId(sessionPolicy?.logoutId ?? pendingLogoutId());
   sessionGeneration++;
   authenticated = false;
   logoutPending = true;
@@ -1543,33 +1597,62 @@ async function settlePendingRequests(requests) {
 }
 // Hide and clear local data before contacting the server. Leave the pending
 // marker set until confirmation so reloading or retrying cannot reveal it.
-async function performLogout() {
+async function performLogout(fromOtherTab = false) {
   if (logoutRequest) return logoutRequest;
+  const previousGeneration = sessionGeneration;
+  const observedLogin = browserLoginId();
+  const resumingLogout = fromOtherTab || logoutPending;
+  const target = resumingLogout ? pendingLogoutId() ?? sessionPolicy?.logoutId
+    : validLogoutId(observedLogin) ? observedLogin : sessionPolicy?.logoutId;
+  function newerLoginExists() {
+    const latest = browserLoginId();
+    return validLogoutId(latest) && (latest !== observedLogin || (resumingLogout && target && latest !== target));
+  }
   logoutPending = true;
   freshLoginRequired = true;
-  storePendingLogout(true);
-  storeFlag(FRESH_LOGIN_REQUIRED_KEY, true);
+  if (!newerLoginExists()) {
+    if (target) storeLogoutId(target);
+    storePendingLogout(true);
+    storeFlag(FRESH_LOGIN_REQUIRED_KEY, true);
+  }
   const generation = ++sessionGeneration;
   authenticated = false;
   clearPrivateData();
   clearSessionCaptcha();
   showLogoutStatus();
   const outstanding = [...activeApiRequests];
+  async function completeLogout() {
+    ensureCurrentSession(generation, true);
+    logoutPending = false;
+    if (newerLoginExists()) {
+      freshLoginRequired = false;
+      setStorageValue('sessionStorage', FRESH_LOGIN_REQUIRED_KEY, null);
+      setStorageValue('sessionStorage', PENDING_LOGOUT_KEY, null);
+      setStorageValue('sessionStorage', LOGOUT_TARGET_KEY, null);
+    } else {
+      storePendingLogout(false);
+      storeLogoutId(null);
+    }
+    logoutRequest = null;
+    await initialize();
+  }
   const attempt = (async () => {
     try {
       // Wait for older login responses (including Set-Cookie) before the final
       // logout. Aborting a browser fetch alone does not cancel server work.
       await settlePendingRequests(outstanding);
-      ensureCurrentSession(generation, true);
-      await apiRequest('POST', { action: 'logout' }, generation);
-      ensureCurrentSession(generation, true);
-      logoutPending = false;
-      storePendingLogout(false);
-      logoutRequest = null;
-      await initialize();
+      await withBrowserAuthLock(async () => {
+        ensureCurrentSession(generation, true);
+        if (newerLoginExists()) return;
+        const logoutId = lastLoginReply?.generation === previousGeneration ? lastLoginReply.id
+          : target ?? (validLogoutId(observedLogin) ? observedLogin : null);
+        await apiRequest('POST', { action: 'logout', ...(logoutId ? { logoutId } : {}) }, generation);
+      });
+      await completeLogout();
     } catch (error) {
       if (generation !== sessionGeneration || ignoredSessionError(error)) return;
-      showLogoutStatus(error);
+      if (newerLoginExists()) await completeLogout();
+      else showLogoutStatus(error);
     } finally {
       if (logoutRequest === attempt) logoutRequest = null;
     }
@@ -1699,7 +1782,7 @@ async function submitLogin(event) {
     captchaSolution = null;
     captchaSolvePromise = null;
     requestSent = true;
-    const loginRequest = apiRequest('POST', {
+    const credentials = {
       action: 'login',
       username: $('loginUsername').value,
       password: $('loginPassword').value,
@@ -1707,12 +1790,20 @@ async function submitLogin(event) {
       captcha: challenge.provider === 'turnstile'
         ? { token: solution }
         : { nonce: challenge.nonce, solution }
-    }, generation);
+    };
+    const loginRequest = withBrowserAuthLock(async () => {
+      const result = await apiRequest('POST', credentials, generation);
+      ensureCurrentSession(generation);
+      if (validLogoutId(result.session?.logoutId)) {
+        setStorageValue('localStorage', BROWSER_LOGIN_KEY, result.session.logoutId);
+      }
+      freshLoginRequired = false;
+      storeFlag(FRESH_LOGIN_REQUIRED_KEY, false);
+      return result;
+    });
     clearLoginPassword();
     const result = await loginRequest;
     ensureCurrentSession(generation);
-    freshLoginRequired = false;
-    storeFlag(FRESH_LOGIN_REQUIRED_KEY, false);
     await acceptAuthenticated(result.games, generation);
   } catch (error) {
     if (ignoredSessionError(error) || generation !== sessionGeneration || logoutPending) return;
@@ -1745,11 +1836,12 @@ $('retryConnection').onclick = () => {
   if (privacySuspended && authenticated) return revalidatePrivateSession();
   return initialize();
 };
-$('logoutBtn').onclick = performLogout;
+$('logoutBtn').onclick = () => performLogout();
 // Propagate logout locks to other tabs that share the same session cookie.
 addEventListener('storage', event => {
-  if (event.key === FRESH_LOGIN_REQUIRED_KEY && event.newValue === '1') freshLoginRequired = true;
-  if (event.key === PENDING_LOGOUT_KEY && event.newValue === '1' && !logoutPending) performLogout();
+  if (event.newValue !== '1' || (event.storageArea && storageValue('localStorage', event.key) !== '1')) return;
+  if (event.key === FRESH_LOGIN_REQUIRED_KEY) freshLoginRequired = true;
+  if (event.key === PENDING_LOGOUT_KEY && !logoutPending) performLogout(true);
 });
 // Use one form for new and existing games. Clear stale previews and selections
 // before populating an edit, then focus the title in the current session.
@@ -2072,8 +2164,21 @@ $('gameForm').onsubmit = async event => {
     }
   }
 };
-['search', 'platformFilter', 'editionFilter', 'statusFilter', 'sort'].forEach(id =>
-  $(id).addEventListener(id === 'search' ? 'input' : 'change', render));
+['search', 'platformFilter', 'editionFilter', 'statusFilter', 'sort'].forEach(id => {
+  $(id).addEventListener(id === 'search' ? 'input' : 'change', () => {
+    if (id !== 'search' || games.length <= LARGE_GRID_SIZE || typeof requestAnimationFrame !== 'function') {
+      render();
+      return;
+    }
+    if (searchFramePending) return;
+    searchFramePending = true;
+    const generation = sessionGeneration;
+    requestAnimationFrame(() => {
+      searchFramePending = false;
+      if (generation === sessionGeneration && !privacySuspended && !logoutPending) render();
+    });
+  });
+});
 initializeCollectionTransfer();
 
 function initializeUiLanguage() {
@@ -2143,8 +2248,8 @@ function initializeAiImport() {
   aiImportController = window.SavepointAiImport.create({
     button,
     backdrop,
-    request: (body, generation, signal) => apiRequest('POST', body, generation, {
-      abortableAiRequest: body.action !== 'ai-add', signal
+    request: (body, generation, signal, transportOptions) => apiRequest('POST', body, generation, {
+      abortableAiRequest: body.action !== 'ai-add', signal, largeAiChunk: transportOptions?.largeAiChunk,
     }),
     ensureReady: generation => ensurePrivateSessionReady(generation),
     getGeneration: () => sessionGeneration,

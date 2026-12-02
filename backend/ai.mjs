@@ -1,11 +1,11 @@
-import { ApiError, encoder, fail, language, object, rows, sql, validText } from './http.mjs';
+import { ApiError, encoder, fail, language, object, validText } from './http.mjs';
 import { getSession } from './auth.mjs';
-import { insertGames, listGames, normalizeGame, publicGame } from './collection.mjs';
+import { insertGames, listGames, normalizeGame } from './collection.mjs';
 import { admit, enabled, platforms, recognize } from './gemini.mjs';
 import { suggestCovers } from './catalogues.mjs';
 import { applyDuplicate, scanDuplicates } from './ai-duplicates.mjs';
 import { imageInfo } from './images.mjs';
-import { claimPhoto, finishPhoto, releasePhoto, uploadAppend, uploadCancel, uploadStart } from './uploads.mjs';
+import { aiLargeChunkFormat, claimPhoto, finishPhoto, releasePhoto, uploadAppend, uploadCancel, uploadStart } from './uploads.mjs';
 
 export const aiActions = new Set(['ai-status', 'ai-upload-start', 'ai-upload-chunk', 'ai-upload-cancel', 'ai-recognize',
   'ai-add', 'ai-cover-search', 'ai-duplicates-scan', 'ai-duplicates-apply']);
@@ -51,10 +51,10 @@ async function addConfirmed(db, session, body) {
     try { return normalizeGame({ ...values, createdAt: item.createdAt }); }
     catch { return invalid(); }
   });
-  const inserted = await insertGames(db, session, items, 'migrate', null, 'ai_batch_conflict');
-  if (body.delta !== true) return { inserted, games: await listGames(db) };
-  const games = await rows(sql(db, `SELECT * FROM games WHERE id IN (${items.map(() => '?').join(',')})`, ...ids));
-  return { inserted, addedGames: games.map(publicGame) };
+  const result = await insertGames(db, session, items, 'migrate', {
+    conflict: 'ai_batch_conflict', delta: body.delta === true,
+  });
+  return body.delta === true ? result : { ...result, games: await listGames(db) };
 }
 
 export async function aiAction(db, env, request, session, action, body) {
@@ -66,7 +66,9 @@ export async function aiAction(db, env, request, session, action, body) {
     'ai-duplicates-scan': 'ai_duplicates_not_configured',
   }[action] ?? 'ai_not_configured');
   if (action === 'ai-upload-start') return uploadStart(db, session, 'ai', body);
-  if (action === 'ai-upload-chunk') return uploadAppend(db, session, 'ai', body);
+  if (action === 'ai-upload-chunk') return uploadAppend(db, session, 'ai', body, {
+    largeChunk: request.headers.get('X-Savepoint-Upload-Format') === aiLargeChunkFormat,
+  });
   if (action === 'ai-upload-cancel') return uploadCancel(db, session, 'ai', body.uploadId);
   if (action === 'ai-add') return addConfirmed(db, session, body);
   if (action === 'ai-recognize') {

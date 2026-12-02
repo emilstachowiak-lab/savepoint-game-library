@@ -1,5 +1,5 @@
 {
-  "name": "savepoint-cleanup",
+  "name": "savepoint-game-library-cleanup",
   "main": "backend/cleanup.mjs",
   "compatibility_date": "2025-11-25",
   "workers_dev": false,

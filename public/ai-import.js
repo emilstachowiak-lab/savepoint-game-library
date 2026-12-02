@@ -5,11 +5,14 @@
 
   const MAX_PHOTO_BYTES = 64 * 1024 * 1024;
   const MAX_PHOTO_PIXELS = 200000000;
+  const MAX_FULL_DECODE_PIXELS = 32000000;
+  const MAX_PHOTO_HEADER_BYTES = 2 * 1024 * 1024;
   const MAX_PREPARED_SIDE = 1600;
   const MAX_PREPARED_BYTES = 2 * 1024 * 1024;
   const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   const MAX_GAMES = 32;
-  const MAX_CHUNK_BYTES = 45000;
+  const LEGACY_CHUNK_BYTES = 45000;
+  const MAX_CHUNK_BYTES = 131072;
   const CHUNK_RETRY_DELAYS = [300, 1000];
   const EDITIONS = [['Fizyczne', 'Physical'], ['Cyfrowe', 'Digital'], ['Fizyczne i cyfrowe', 'Physical and digital']];
   const STATUSES = [['Do ogrania', 'To play'], ['W trakcie', 'In progress'], ['Ograna', 'Completed']];
@@ -46,7 +49,7 @@
 
   async function photoDimensions(file) {
     if (typeof file.slice !== 'function') return null;
-    const bytes = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    const bytes = new Uint8Array(await file.slice(0, MAX_PHOTO_HEADER_BYTES).arrayBuffer());
     const view = new DataView(bytes.buffer);
     const tag = (offset, text) => [...text].every((char, index) => bytes[offset + index] === char.charCodeAt(0));
     if (bytes.length >= 24 && view.getUint32(0) === 0x89504e47
@@ -95,17 +98,25 @@
 
   async function decodePhoto(file, dimensions) {
     const large = dimensions && Math.max(dimensions.width, dimensions.height) > 2 * MAX_PREPARED_SIDE;
-    if (large && typeof ImageDecoder === 'function' && typeof file.stream === 'function') {
+    if (large && dimensions.type === 'image/jpeg' && typeof ImageDecoder === 'function'
+        && typeof file.stream === 'function') {
       try {
         // JPEG decoders may round down to a supported fractional scale.
-        const decodeSide = dimensions.type === 'image/jpeg' ? 2 * MAX_PREPARED_SIDE : MAX_PREPARED_SIDE;
-        const scale = decodeSide / Math.max(dimensions.width, dimensions.height);
+        const scale = 2 * MAX_PREPARED_SIDE / Math.max(dimensions.width, dimensions.height);
         const decoder = new ImageDecoder({ type: dimensions.type, data: file.stream(), preferAnimation: false,
           desiredWidth: Math.max(1, Math.round(dimensions.width * scale)),
           desiredHeight: Math.max(1, Math.round(dimensions.height * scale)) });
-        try { return (await decoder.decode()).image; }
+        try {
+          const { image } = await decoder.decode();
+          if (image.displayWidth * image.displayHeight <= MAX_FULL_DECODE_PIXELS) return image;
+          image.close();
+        }
         finally { decoder.close(); }
       } catch { /* Some browsers decode a format only through ImageBitmap or Image. */ }
+    }
+    if (dimensions.width * dimensions.height > MAX_FULL_DECODE_PIXELS) {
+      throw failure('Nie udało się zmniejszyć zdjęcia. Wybierz inne zdjęcie.',
+        'Could not resize the photo. Choose another photo.');
     }
     if (typeof createImageBitmap === 'function') {
       const options = { imageOrientation: 'from-image' };
@@ -141,8 +152,11 @@
     let image;
     try {
       const dimensions = await photoDimensions(file);
-      if (!dimensions && !file.type) throw failure('Wybierz zdjęcie JPEG, PNG lub WebP.', 'Choose a JPEG, PNG or WebP photo.');
-      if (dimensions) checkPhotoDimensions(dimensions.width, dimensions.height);
+      if (!dimensions || (file.type && file.type !== dimensions.type)) {
+        throw failure('Nie udało się przygotować zdjęcia. Wybierz poprawny plik JPEG, PNG lub WebP.',
+          'Could not prepare the photo. Choose a valid JPEG, PNG or WebP file.');
+      }
+      checkPhotoDimensions(dimensions.width, dimensions.height);
       image = await decodePhoto(file, dimensions);
       const width = image.displayWidth ?? image.naturalWidth ?? image.width;
       const height = image.displayHeight ?? image.naturalHeight ?? image.height;
@@ -323,6 +337,8 @@
     let cameraGeneration = 0;
     let fieldSequence = 0;
     const controllers = new Set();
+    const pendingCoverPreviews = new Map();
+    let coverPreviewObserver;
     const language = () => options.getLanguage?.() === 'en' ? 'en' : 'pl';
     const text = (polish, english) => language() === 'en' ? english : polish;
     const current = token => opened && !disposed && token === operation && options.isCurrent(generation);
@@ -351,12 +367,12 @@
     function guard(token) {
       if (!current(token)) throw failure('Operacja została anulowana.', 'The operation was cancelled.');
     }
-    async function request(body, token) {
+    async function request(body, token, transportOptions) {
       guard(token);
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       if (controller) controllers.add(controller);
       try {
-        const result = await options.request(body, generation, controller?.signal);
+        const result = await options.request(body, generation, controller?.signal, transportOptions);
         guard(token);
         return result;
       } finally { if (controller) controllers.delete(controller); }
@@ -366,12 +382,13 @@
         || (error.status === 409 && (!error.payload?.errorId || error.payload.errorId === 'ai_upload_busy'))
         || error.status >= 500;
     }
-    async function sendChunk(body, token) {
+    async function sendChunk(body, token, largeAiChunk) {
       // The server accepts the same bytes at the same offset. Retrying the
       // original request is safe even if its first response was lost.
+      const transportOptions = { largeAiChunk };
       for (const delay of CHUNK_RETRY_DELAYS) {
         try {
-          return await request(body, token);
+          return await request(body, token, transportOptions);
         } catch (error) {
           guard(token);
           if (!retryableChunkError(error)) throw error;
@@ -379,7 +396,7 @@
           await new Promise(resolve => setTimeout(resolve, delay));
         }
       }
-      return request(body, token);
+      return request(body, token, transportOptions);
     }
     function cancelUpload(id) {
       if (!id || !options.isCurrent(generation)) return;
@@ -670,6 +687,21 @@
       cover.addEventListener('change', refresh);
     }
 
+    function observeCoverPreview(frame, load) {
+      if (typeof IntersectionObserver !== 'function') { load(); return; }
+      coverPreviewObserver ??= new IntersectionObserver(entries => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const start = pendingCoverPreviews.get(entry.target);
+          pendingCoverPreviews.delete(entry.target);
+          coverPreviewObserver.unobserve(entry.target);
+          start?.();
+        }
+      });
+      pendingCoverPreviews.set(frame, load);
+      coverPreviewObserver.observe(frame);
+    }
+
     // A draft cover belongs to one candidate, never to the collection. Cancel
     // pending work before replacing it so late image events cannot expose an
     // older URL or repopulate a skipped, closed or expired private view.
@@ -716,6 +748,7 @@
       }
       function clear() {
         revision++;
+        if (pendingCoverPreviews.delete(frame)) coverPreviewObserver.unobserve(frame);
         clearTimeout(timer);
         timer = null;
         clearLoader();
@@ -724,7 +757,7 @@
         image.hidden = true;
         placeholder.hidden = false;
       }
-      function update(immediate = false) {
+      function update(immediate = false, waitForView = false) {
         if (disposed) return;
         clear();
         const value = cover.value.trim();
@@ -766,7 +799,8 @@
           };
           pending.src = url;
         }
-        if (immediate) load();
+        if (waitForView) observeCoverPreview(frame, load);
+        else if (immediate) load();
         else timer = setTimeout(load, 200);
       }
       const typed = () => update();
@@ -775,7 +809,7 @@
       title.addEventListener('change', refresh);
       cover.addEventListener('input', typed);
       cover.addEventListener('change', committed);
-      update(true);
+      update(true, true);
       return {
         refresh,
         destroy() {
@@ -975,7 +1009,9 @@
         await options.ensureReady(generation);
         guard(token);
         if (!upload || upload.expires <= Date.now()) {
-          const start = await request({ action: 'ai-upload-start', size: photo.bytes.length, mime: 'image/jpeg' }, token);
+          const start = await request({
+            action: 'ai-upload-start', size: photo.bytes.length, mime: 'image/jpeg', format: 'large-chunks',
+          }, token);
           if (typeof start.uploadId !== 'string' || !/^[a-f0-9]{32}$/i.test(start.uploadId) || start.offset !== 0) {
             throw failure('Nie udało się rozpocząć przesyłania zdjęcia.', 'Could not start the photo upload.');
           }
@@ -989,7 +1025,7 @@
           const { id, offset, chunkBytes } = upload;
           const end = Math.min(photo.bytes.length, offset + chunkBytes);
           const result = await sendChunk({ action: 'ai-upload-chunk', uploadId: id, offset,
-            data: base64(photo.bytes.subarray(offset, end)) }, token);
+            data: base64(photo.bytes.subarray(offset, end)) }, token, chunkBytes > LEGACY_CHUNK_BYTES);
           if (result.offset !== end) {
             cancelUpload(id);
             upload = null;
@@ -1060,13 +1096,16 @@
     }
     async function save() {
       if (!opened || busy() || !nodes.confirm.checked || !rows.some(row => row.selected.checked)) return;
+      if (!pendingSave) {
+        try { pendingSave = selectedGames(); }
+        catch (error) { showError(error); return; }
+      }
       const token = operation;
       phase = 'saving';
       updateSummary();
       try {
         await options.ensureReady(generation);
         guard(token);
-        if (!pendingSave) pendingSave = selectedGames();
         if (!pendingSave.length || pendingSave.length > MAX_GAMES) throw new Error('Invalid selection');
         const body = { action: 'ai-add', confirmed: true, games: pendingSave, delta: true };
         if (new TextEncoder().encode(JSON.stringify(body)).length > 65536) {

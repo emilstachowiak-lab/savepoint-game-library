@@ -3,6 +3,25 @@ function matches(bytes, offset, signature) {
 }
 const tag = (bytes, offset, value) => matches(bytes, offset, [...value].map(char => char.charCodeAt(0)));
 export const MAX_COVER_BYTES = 5242880;
+export const COVER_VALIDATION_VERSION = '2';
+export const IMPORTED_COVER_DISPOSITION = `inline; filename="savepoint-validated-cover-v${COVER_VALIDATION_VERSION}"`;
+const maxCanvasPixels = 40000000;
+const maxAnimatedPixels = 100000000;
+const maxFrames = 600;
+const boundedDimensions = (width, height) => width > 0 && height > 0 && width <= 8192 && height <= 8192
+  && width * height <= maxCanvasPixels;
+const uint24 = (view, offset) => view.getUint16(offset, true) + 65536 * view.getUint8(offset + 2);
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+  for (let bit = 0; bit < 8; bit++) value = (value >>> 1) ^ (value & 1 ? 0xedb88320 : 0);
+  return value;
+});
+
+function crc32(bytes, start, end) {
+  let value = 0xffffffff;
+  for (let offset = start; offset < end; offset++) value = (value >>> 8) ^ crcTable[(value ^ bytes[offset]) & 255];
+  return (value ^ 0xffffffff) >>> 0;
+}
 
 export function imageInfo(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -18,9 +37,8 @@ export function imageInfo(bytes) {
   } else if (bytes.length >= 26 && tag(bytes, 0, 'RIFF') && tag(bytes, 8, 'WEBP') && view.getUint32(4, true) + 8 <= bytes.length) {
     type = 'image/webp';
     if (bytes.length >= 30 && tag(bytes, 12, 'VP8X')) {
-      const size = offset => 1 + bytes[offset] + 256 * bytes[offset + 1] + 65536 * bytes[offset + 2];
-      width = size(24);
-      height = size(27);
+      width = uint24(view, 24) + 1;
+      height = uint24(view, 27) + 1;
     } else if (tag(bytes, 12, 'VP8L') && bytes[20] === 47) {
       const bits = view.getUint32(21, true);
       width = 1 + (bits & 0x3fff);
@@ -63,16 +81,35 @@ export function imageInfo(bytes) {
   return type && width > 0 && height > 0 ? { type, width, height } : null;
 }
 
-function completePng(view) {
-  if (view.getUint32(8) !== 13) return false;
+function completePng(bytes, view, { width, height }) {
+  if (view.getUint32(8) !== 13 || view.byteLength < 33 || bytes[26] || bytes[27] || bytes[28] > 1) return false;
+  const depths = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
+  if (!depths[bytes[25]]?.includes(bytes[24])) return false;
   let data = false;
+  let declaredFrames = 0;
+  let frames = 0;
+  let pixels = 0;
   for (let offset = 8; offset + 12 <= view.byteLength;) {
     const size = view.getUint32(offset);
     const kind = view.getUint32(offset + 4);
-    offset += size + 12;
-    if (offset > view.byteLength) return false;
+    const end = offset + size + 12;
+    if (end > view.byteLength || crc32(bytes, offset + 4, end - 4) !== view.getUint32(end - 4)) return false;
+    if (kind === 0x6163544c) { // acTL
+      if (data || declaredFrames || size !== 8) return false;
+      declaredFrames = view.getUint32(offset + 8);
+      if (!declaredFrames || declaredFrames > maxFrames) return false;
+    }
+    if (kind === 0x6663544c) { // fcTL
+      if (size !== 26 || ++frames > declaredFrames) return false;
+      const frameWidth = view.getUint32(offset + 12);
+      const frameHeight = view.getUint32(offset + 16);
+      pixels += frameWidth * frameHeight;
+      if (!boundedDimensions(frameWidth, frameHeight) || pixels > maxAnimatedPixels
+        || view.getUint32(offset + 20) + frameWidth > width || view.getUint32(offset + 24) + frameHeight > height) return false;
+    }
+    offset = end;
     if (kind === 0x49444154 && size > 0) data = true; // IDAT
-    if (kind === 0x49454e44) return data && !size && offset === view.byteLength; // IEND
+    if (kind === 0x49454e44) return data && frames === declaredFrames && !size && offset === view.byteLength; // IEND
   }
   return false;
 }
@@ -90,7 +127,7 @@ function completeJpeg(bytes, view) {
     } else if (bytes[offset] !== 255) return false;
     while (bytes[offset] === 255) offset++;
     const marker = bytes[offset++];
-    if (marker === 217) return data;
+    if (marker === 217) return data && offset === bytes.length;
     if (scan && marker === 0) {
       data = true; // Escaped 0xff in the entropy-coded data.
       continue;
@@ -116,44 +153,74 @@ function skipGifBlocks(bytes, offset) {
   }
 }
 
-function completeGif(bytes) {
+function completeGif(bytes, view, { width, height }) {
   let offset = 13 + (bytes[10] & 128 ? 3 * (2 << (bytes[10] & 7)) : 0);
-  let frame = false;
+  let frames = 0;
+  let pixels = 0;
   while (offset < bytes.length) {
     const marker = bytes[offset++];
-    if (marker === 59) return frame;
+    if (marker === 59) return frames > 0 && offset === bytes.length;
     if (marker === 33) {
       offset = skipGifBlocks(bytes, offset + 1); // Extension label.
     } else if (marker === 44 && offset + 9 < bytes.length) {
+      const frameWidth = view.getUint16(offset + 4, true);
+      const frameHeight = view.getUint16(offset + 6, true);
+      if (!boundedDimensions(frameWidth, frameHeight) || view.getUint16(offset, true) + frameWidth > width
+        || view.getUint16(offset + 2, true) + frameHeight > height || ++frames > maxFrames) return false;
+      pixels += frameWidth * frameHeight;
+      if (pixels > maxAnimatedPixels) return false;
       const flags = bytes[offset + 8];
       offset += 9 + (flags & 128 ? 3 * (2 << (flags & 7)) : 0);
       const codeSize = bytes[offset++];
       if (codeSize < 2 || codeSize > 8 || !bytes[offset]) return false;
       offset = skipGifBlocks(bytes, offset);
-      frame = true;
     } else return false;
     if (offset < 0) return false;
   }
   return false;
 }
 
-function webpFrames(view, offset, end, animation = true) {
-  let frame = false;
+function webpPicture(view, type, start, size, width, height) {
+  if (type === 0x5650384c && size > 5 && view.getUint8(start) === 47) { // VP8L
+    const bits = view.getUint32(start + 1, true);
+    return 1 + (bits & 0x3fff) === width && 1 + ((bits >>> 14) & 0x3fff) === height;
+  }
+  return type === 0x56503820 && size > 10 && view.getUint8(start + 3) === 0x9d
+    && view.getUint16(start + 4) === 0x012a && (view.getUint16(start + 6, true) & 0x3fff) === width
+    && (view.getUint16(start + 8, true) & 0x3fff) === height;
+}
+
+function webpFrames(view, offset, end, width, height, animation = true) {
+  let pictures = 0;
+  let frames = 0;
+  let pixels = 0;
   while (offset + 8 <= end) {
     const type = view.getUint32(offset);
     const size = view.getUint32(offset + 4, true);
     const start = offset + 8;
     offset = start + size + (size & 1);
     if (offset > end) return false;
-    if ((type === 0x56503820 && size > 10) || (type === 0x5650384c && size > 5)) frame = true; // VP8 / VP8L
-    if (animation && type === 0x414e4d46 && size > 16 && webpFrames(view, start + 16, start + size, false)) frame = true; // ANMF
+    if (type === 0x56503820 || type === 0x5650384c) {
+      if (++pictures > 1 || !webpPicture(view, type, start, size, width, height)) return false;
+    }
+    if (type === 0x414e4d46) { // ANMF
+      if (!animation || size <= 16 || ++frames > maxFrames) return false;
+      const frameWidth = uint24(view, start + 6) + 1;
+      const frameHeight = uint24(view, start + 9) + 1;
+      pixels += frameWidth * frameHeight;
+      if (!boundedDimensions(frameWidth, frameHeight) || pixels > maxAnimatedPixels
+        || 2 * uint24(view, start) + frameWidth > width || 2 * uint24(view, start + 3) + frameHeight > height
+        || !webpFrames(view, start + 16, start + size, frameWidth, frameHeight, false)) return false;
+    }
   }
-  return frame && offset === end;
+  return offset === end && (frames > 0 ? !pictures : pictures === 1);
 }
 
-function avifBoxes(view, offset, end, topLevel = true) {
+function avifBoxes(view, offset, end, scope = 'root') {
   let metadata = false;
   let data = false;
+  let properties = false;
+  let dimensions = false;
   while (offset + 8 <= end) {
     const type = view.getUint32(offset + 4);
     let size = view.getUint32(offset);
@@ -164,17 +231,29 @@ function avifBoxes(view, offset, end, topLevel = true) {
       size = Number(view.getBigUint64(offset + 8));
     } else if (size === 0) size = end - offset;
     if (size < header || size > end - offset) return null;
-    if (topLevel && type === 0x6d657461) { // meta
-      const inner = avifBoxes(view, offset + header + 4, offset + size, false);
+    if (scope === 'root' && type === 0x6d657461) { // meta
+      const inner = avifBoxes(view, offset + header + 4, offset + size, 'metadata');
       if (!inner) return null;
       metadata = true;
       data ||= inner.data;
+      properties ||= inner.properties;
+      dimensions ||= inner.dimensions;
+    } else if ((scope === 'metadata' && type === 0x69707270) || (scope === 'properties' && type === 0x6970636f)) { // iprp / ipco
+      const inner = avifBoxes(view, offset + header, offset + size, scope === 'metadata' ? 'properties' : 'dimensions');
+      if (!inner) return null;
+      properties = true;
+      dimensions ||= inner.dimensions;
+    } else if (scope === 'dimensions' && type === 0x69737065) { // ispe
+      if (size !== header + 12 || !boundedDimensions(view.getUint32(offset + header + 4), view.getUint32(offset + header + 8))) {
+        return null;
+      }
+      dimensions = true;
     }
-    if (topLevel && type === 0x6d6f6f76 && size > header) metadata = true; // moov
-    if (type === (topLevel ? 0x6d646174 : 0x69646174) && size > header) data = true; // mdat / idat
+    if (scope === 'root' && type === 0x6d6f6f76 && size > header) metadata = true; // moov
+    if (((scope === 'root' && type === 0x6d646174) || (scope === 'metadata' && type === 0x69646174)) && size > header) data = true;
     offset += size;
   }
-  return offset === end ? { metadata, data } : null;
+  return offset === end ? { metadata, data, properties, dimensions } : null;
 }
 
 // Bound both the stored bytes and the decoded canvas. Check complete container
@@ -182,17 +261,17 @@ function avifBoxes(view, offset, end, topLevel = true) {
 export function validatedCoverInfo(bytes) {
   if (bytes.length > MAX_COVER_BYTES) return null;
   const info = imageInfo(bytes);
-  if (!info || info.width > 8192 || info.height > 8192 || info.width * info.height > 40000000) return null;
+  if (!info || !boundedDimensions(info.width, info.height)) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let complete;
   switch (info.type) {
     case 'image/jpeg': complete = completeJpeg(bytes, view); break;
-    case 'image/png': complete = completePng(view); break;
-    case 'image/gif': complete = completeGif(bytes); break;
-    case 'image/webp': complete = webpFrames(view, 12, view.getUint32(4, true) + 8); break;
+    case 'image/png': complete = completePng(bytes, view, info); break;
+    case 'image/gif': complete = completeGif(bytes, view, info); break;
+    case 'image/webp': complete = webpFrames(view, 12, view.getUint32(4, true) + 8, info.width, info.height); break;
     case 'image/avif': {
       const boxes = avifBoxes(view, 0, bytes.length);
-      complete = boxes?.metadata && boxes.data;
+      complete = boxes?.metadata && boxes.data && (!boxes.properties || boxes.dimensions);
       break;
     }
   }

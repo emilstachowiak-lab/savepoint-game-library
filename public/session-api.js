@@ -2,11 +2,14 @@
 // Imported collections and the page's controls use this shared transport.
 const API_URL = 'api/games.php';
 const MAX_REQUEST_BYTES = 65536;
+const SNAPSHOT_TIMEOUT_MS = 45000;
 const COLLECTION_WRITES = new Set([
-  'save', 'delete', 'replace', 'migrate', 'collection-upload-finish', 'ai-add', 'ai-duplicates-apply'
+  'save', 'delete', 'replace', 'migrate', 'collection-upload-finish', 'collection-upload-commit', 'ai-add', 'ai-duplicates-apply'
 ]);
 const PENDING_LOGOUT_KEY = 'savepoint-logout-pending-v1';
 const FRESH_LOGIN_REQUIRED_KEY = 'savepoint-login-required-v1';
+const LOGOUT_TARGET_KEY = 'savepoint-logout-target-v1';
+const BROWSER_LOGIN_KEY = 'savepoint-browser-login-v1';
 // Each generation identifies the sign-in that owns pending UI work.
 let sessionGeneration = 0;
 let authenticated = false;
@@ -20,6 +23,7 @@ let privacySuspended = false;
 let privacyVisibility = null;
 let sessionValidationRequest = null;
 let sessionValidationToken = 0;
+let lastLoginReply = null;
 
 // These durations must match enforceSessionTimeout and sessionMetadata in PHP.
 const SESSION_IDLE_SECONDS = 1800;
@@ -92,17 +96,20 @@ function armSessionTimers() {
     }
   }, remaining);
 }
-// Convert server timestamps to local countdowns anchored when the request
-// started, so transport delay cannot add time to the reported lifetime.
+// Match the browser's request start to server receipt, so server processing
+// is counted once and transport delay cannot extend the reported lifetime.
 function applySessionMetadata(metadata, anchor) {
   const fields = ['authenticatedAt', 'lastActivityAt', 'idleExpiresAt', 'absoluteExpiresAt', 'serverNow'];
   if (!metadata || !fields.every(key => Number.isSafeInteger(metadata[key]) && metadata[key] > 0)
       || metadata.authenticatedAt > metadata.lastActivityAt || metadata.lastActivityAt > metadata.serverNow
       || metadata.idleExpiresAt !== metadata.lastActivityAt + SESSION_IDLE_SECONDS
       || metadata.absoluteExpiresAt !== metadata.authenticatedAt + SESSION_ABSOLUTE_SECONDS) return false;
+  const received = Number.isSafeInteger(metadata.requestReceivedAt) && metadata.requestReceivedAt > 0
+    && metadata.requestReceivedAt <= metadata.serverNow ? metadata.requestReceivedAt : metadata.serverNow;
   const next = { anchor, authenticatedAt: metadata.authenticatedAt, lastActivityAt: metadata.lastActivityAt,
-    idleMs: (metadata.idleExpiresAt - metadata.serverNow) * 1000,
-    absoluteMs: (metadata.absoluteExpiresAt - metadata.serverNow) * 1000 };
+    logoutId: validLogoutId(metadata.logoutId) ? metadata.logoutId : null,
+    idleMs: (metadata.idleExpiresAt - received) * 1000,
+    absoluteMs: (metadata.absoluteExpiresAt - received) * 1000 };
   if (sessionPolicy && next.authenticatedAt < sessionPolicy.authenticatedAt) return sessionRemaining() > 0;
   if (sessionPolicy?.authenticatedAt === next.authenticatedAt) {
     if (next.lastActivityAt < sessionPolicy.lastActivityAt) return sessionRemaining() > 0;
@@ -183,7 +190,7 @@ async function revalidatePrivateSession(expiredCandidate = false) {
       document.documentElement?.classList.remove('privacy-suspended');
       $('appShell').hidden = false;
       $('authScreen').hidden = true;
-      if (renderedCollectionMetadata && (renderedCollectionMetadata.language !== uiLanguage
+      if (renderedCollectionMetadata && (gridRenderPending || renderedCollectionMetadata.language !== uiLanguage
         || renderedCollectionMetadata.games !== games)) render();
       armSessionTimers();
       scheduleCoverBackupWorker();
@@ -240,21 +247,35 @@ function initializeSessionPrivacy() {
 }
 // Preserve logout state across reloads. Local storage also carries the marker
 // to other tabs, and session storage is a fallback for the current tab.
+function storageValue(name, key) {
+  try { return globalThis[name]?.getItem(key) ?? null; } catch { return null; }
+}
+function setStorageValue(name, key, value) {
+  try {
+    if (value === null) globalThis[name]?.removeItem(key);
+    else globalThis[name]?.setItem(key, value);
+  } catch {}
+}
 function readStoredFlag(key) {
-  return ['localStorage', 'sessionStorage'].some(name => {
-    try { return globalThis[name]?.getItem(key) === '1'; } catch { return false; }
-  });
+  return ['localStorage', 'sessionStorage'].some(name => storageValue(name, key) === '1');
 }
 function storeFlag(key, enabled) {
-  ['localStorage', 'sessionStorage'].forEach(name => {
-    try {
-      if (enabled) globalThis[name]?.setItem(key, '1');
-      else globalThis[name]?.removeItem(key);
-    } catch {}
-  });
+  for (const name of ['localStorage', 'sessionStorage']) setStorageValue(name, key, enabled ? '1' : null);
 }
 function readPendingLogout() { return readStoredFlag(PENDING_LOGOUT_KEY); }
 function storePendingLogout(pending) { storeFlag(PENDING_LOGOUT_KEY, pending); }
+function validLogoutId(value) { return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value); }
+function browserLoginId() { return storageValue('localStorage', BROWSER_LOGIN_KEY); }
+function pendingLogoutId() {
+  const id = storageValue('localStorage', LOGOUT_TARGET_KEY) ?? storageValue('sessionStorage', LOGOUT_TARGET_KEY);
+  return validLogoutId(id) ? id : null;
+}
+function storeLogoutId(id) {
+  for (const name of ['localStorage', 'sessionStorage']) setStorageValue(name, LOGOUT_TARGET_KEY, id);
+}
+function withBrowserAuthLock(action) {
+  return globalThis.navigator?.locks?.request ? navigator.locks.request('savepoint-session', action) : action();
+}
 let logoutPending = readPendingLogout();
 let freshLoginRequired = readStoredFlag(FRESH_LOGIN_REQUIRED_KEY);
 function staleSessionError() {
@@ -267,7 +288,19 @@ function ensureCurrentSession(generation, allowLogout = false) {
 }
 function ignoredSessionError(error) { return Boolean(error?.staleSession || error?.sessionExpired); }
 
-async function completeCollectionSnapshot(original, generation) {
+async function completeCollectionSnapshot(original, generation, deadline) {
+  const readPage = options => {
+    const remaining = Math.floor(deadline.budget - sessionElapsed(deadline.start));
+    if (remaining <= 0) {
+      const error = uiError('Serwer nie odpowiedział na czas. Spróbuj ponownie.',
+        'The server did not respond in time. Try again.');
+      error.timeout = true;
+      throw error;
+    }
+    return apiRequest('GET', undefined, generation, {
+      ...options, collectionPage: true, timeoutMs: Math.min(apiTimeout(), remaining),
+    });
+  };
   let initial = original;
   for (let attempt = 0; ; attempt++) {
     const collection = [...initial.games];
@@ -280,9 +313,7 @@ async function completeCollectionSnapshot(original, generation) {
           throw uiError('Serwer zwrócił niepoprawną stronę kolekcji.', 'The server returned an invalid collection page.');
         }
         previous = cursor.toLowerCase();
-        const page = await apiRequest('GET', undefined, generation, {
-          collectionPage: true, cursor, collectionVersion: initial.collectionVersion,
-        });
+        const page = await readPage({ cursor, collectionVersion: initial.collectionVersion });
         if (!Array.isArray(page.games) || page.collectionVersion !== initial.collectionVersion) {
           throw uiError('Serwer zwrócił niepoprawną stronę kolekcji.', 'The server returned an invalid collection page.');
         }
@@ -292,7 +323,7 @@ async function completeCollectionSnapshot(original, generation) {
       return { ...original, games: collection, collectionVersion: initial.collectionVersion, nextGameId: null };
     } catch (error) {
       if (attempt >= 1 || error.payload?.code !== 'collection_changed') throw error;
-      initial = await apiRequest('GET', undefined, generation, { collectionPage: true });
+      initial = await readPage({});
       if (!Array.isArray(initial.games) || !Object.hasOwn(initial, 'nextGameId')) throw error;
     }
   }
@@ -324,7 +355,7 @@ function apiTimeout(action, isSessionCheck) {
   if (isSessionCheck) return 10000;
   if (action === 'logout' || action === 'collection-upload-chunk' || action === 'collection-upload-group'
     || action === 'ai-upload-chunk') return 15000;
-  if (action === 'collection-upload-finish' || action === 'ai-recognize') return 55000;
+  if (action === 'collection-upload-finish' || action === 'collection-upload-commit' || action === 'ai-recognize') return 55000;
   if (action === 'ai-cover-search' || action === 'ai-duplicates-scan') return 35000;
   return 25000;
 }
@@ -334,8 +365,9 @@ function apiTimeout(action, isSessionCheck) {
 async function requestInitialSession(generation) {
   const started = sessionClock();
   const timeout = apiTimeout();
+  const snapshotDeadline = { start: started, budget: SNAPSHOT_TIMEOUT_MS };
   try {
-    return await apiRequest('GET', undefined, generation);
+    return await apiRequest('GET', undefined, generation, { snapshotDeadline });
   } catch (error) {
     if (!error.hostUnavailable) throw error;
     const delay = 500 + Math.floor(Math.random() * 500);
@@ -344,7 +376,7 @@ async function requestInitialSession(generation) {
     await new Promise(resolve => setTimeout(resolve, delay));
     const remaining = Math.floor(timeout - sessionElapsed(started));
     if (remaining < minimumRetryTime) throw error;
-    return apiRequest('GET', undefined, generation, { timeoutMs: remaining });
+    return apiRequest('GET', undefined, generation, { timeoutMs: remaining, snapshotDeadline });
   }
 }
 
@@ -371,8 +403,11 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
   // Check encoded bytes to match the server's request limit for Unicode text.
   const requestBody = body ? JSON.stringify(body) : undefined;
   const rowGroup = action === 'collection-upload-group';
-  if (requestBody && new TextEncoder().encode(requestBody).byteLength > (rowGroup ? 196608 : MAX_REQUEST_BYTES)) {
+  const largeAiChunk = action === 'ai-upload-chunk' && options.largeAiChunk === true;
+  const uploadFormat = rowGroup ? 'rows' : largeAiChunk ? 'ai-large-chunk' : null;
+  if (requestBody && new TextEncoder().encode(requestBody).byteLength > (uploadFormat ? 196608 : MAX_REQUEST_BYTES)) {
     if (rowGroup) throw uiError('Wpis kolekcji jest za duży.', 'A collection entry is too large.');
+    if (largeAiChunk) throw uiError('Fragment zdjęcia jest za duży.', 'A photo chunk is too large.');
     throw uiError('Dane żądania przekraczają limit 64 KiB.', 'The request exceeds the 64 KiB limit.');
   }
 
@@ -404,7 +439,7 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
           'Accept-Language': uiLanguage,
           'X-Savepoint-Collection': 'paged',
           ...(body ? { 'Content-Type': 'application/json' } : {}),
-          ...(rowGroup ? { 'X-Savepoint-Upload-Format': 'rows' } : {}),
+          ...(uploadFormat ? { 'X-Savepoint-Upload-Format': uploadFormat } : {}),
         },
         body: requestBody,
         credentials: 'same-origin',
@@ -415,6 +450,9 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
         const json = await response.json();
         if (json && typeof json === 'object' && !Array.isArray(json)) result = json;
       } catch {}
+      if (action === 'login' && response.ok && result?.ok === true && validLogoutId(result.session?.logoutId)) {
+        lastLoginReply = { generation, id: result.session.logoutId };
+      }
       return { response, result };
     })();
     if (!isLogout && !abortableAiRequest) {
@@ -426,6 +464,7 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
     }
     try {
       const { response, result } = await Promise.race([transport, deadline]);
+      clearTimeout(timer);
       ensureCurrentSession(generation, isLogout);
       if (!response.ok || result?.ok !== true) {
         const fallback = response.status === 413
@@ -451,9 +490,12 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
         throw staleSessionError();
       }
       const complete = !options.collectionPage && Array.isArray(result.games) && result.nextGameId != null
-        ? await completeCollectionSnapshot(result, generation) : result;
+        ? await completeCollectionSnapshot(result, generation,
+          options.snapshotDeadline ?? { start: anchor, budget: SNAPSHOT_TIMEOUT_MS }) : result;
       ensureCurrentSession(generation, isLogout);
-      if (changesCollection || options.reloadCollection === true) applyCollectionReply(complete, action);
+      if ((changesCollection && action !== 'collection-upload-commit') || options.reloadCollection === true) {
+        applyCollectionReply(complete, action);
+      }
       return complete;
     } finally {
       clearTimeout(timer);

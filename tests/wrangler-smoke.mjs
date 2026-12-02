@@ -33,7 +33,8 @@ const post = (body, expected = 200, options) => request(expected, { body, ...opt
 const page = await fetch(baseUrl + '/');
 assert.equal(page.status, 200);
 assert.equal(await page.text(), await readFile(new URL('../public/index.html', import.meta.url), 'utf8'));
-assert.match(page.headers.get('content-security-policy'), /challenges.cloudflare.com/);
+const cspSources = new Set((page.headers.get('content-security-policy') ?? '').split(/[;\s]+/));
+assert(cspSources.has('https://challenges.cloudflare.com'));
 assert.equal((await fetch(baseUrl + '/.dev.vars')).status, 404);
 assert.equal((await fetch(baseUrl + '/api/')).status, 403);
 assert.equal((await fetch(baseUrl + '/api/unknown.php')).status, 404);
