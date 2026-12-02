@@ -34,10 +34,10 @@ try {
   }
   {
     const { db } = d1Fixture();
-    const requests = [];
+    const requestedHosts = new Set();
     globalThis.fetch = async (value, options) => {
       const url = new URL(value);
-      requests.push(url.hostname);
+      requestedHosts.add(url.hostname);
       if (url.hostname === 'id.twitch.tv') return Response.json({ access_token: 'synthetic-access-token' });
       if (url.hostname === 'api.igdb.com') return Response.json([
         { name: 'Synthetic Game', slug: 'synthetic-game', cover: { image_id: 'abc' }, platforms: [{ name: 'Xbox Series X|S' }] }
@@ -49,10 +49,10 @@ try {
       }
       assert.equal(url.hostname, 'generativelanguage.googleapis.com');
       const body = JSON.parse(options.body);
-      if (url.pathname.includes('/gemini-3.8-flash:')) {
+      if (url.pathname === '/v1beta/models/gemini-3.8-flash:generateContent') {
         assert.equal(body.generationConfig.thinkingConfig.thinkingLevel, 'low');
       } else {
-        assert.match(url.pathname, /gemini-2\.5-flash/);
+        assert.equal(url.pathname, '/v1beta/models/gemini-2.5-flash:generateContent');
         assert.equal(body.generationConfig.thinkingConfig, undefined);
       }
       const catalogue = JSON.parse(body.contents[0].parts[0].text);
@@ -64,7 +64,7 @@ try {
       await suggestCovers(db, { ...env, GEMINI_MODEL: model }, state, Date.now() + 12000, true);
       assert.equal(state.candidates[0].coverSource, 'steamgriddb');
     }
-    assert(requests.includes('api.igdb.com'));
+    assert(requestedHosts.has('api.igdb.com'));
     console.log('PASS: incompatible IGDB platform does not hide a validated SteamGridDB cover, and model options remain compatible');
   }
   {
