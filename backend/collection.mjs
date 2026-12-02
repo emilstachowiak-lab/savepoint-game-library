@@ -91,30 +91,62 @@ export async function listGames(db) {
 }
 const pageSize = 256;
 const pageBytes = 512 * 1024;
+const rangeCount = 4;
 
 // Limit both row count and content bytes before reading the query response.
 // The first row beyond a limit is a continuation marker, not part of the page.
-const pageQuery = `WITH candidates AS (
+const pageQuery = ranged => `WITH candidates AS (
     SELECT *, ${rowBytes} AS bytes
-    FROM games WHERE id > ? COLLATE NOCASE ORDER BY id COLLATE NOCASE LIMIT ?
+    FROM games WHERE id > ? COLLATE NOCASE${ranged ? ' AND id <= ? COLLATE NOCASE' : ''}
+    ORDER BY id COLLATE NOCASE LIMIT ?
   ), cumulative AS (
     SELECT *, sum(bytes) OVER (ORDER BY id COLLATE NOCASE ROWS UNBOUNDED PRECEDING) AS page_bytes
     FROM candidates
   )
   SELECT * FROM cumulative WHERE page_bytes - bytes <= ? ORDER BY id COLLATE NOCASE`;
 
-export async function listGamePage(db, after = '', expectedVersion = null) {
+// Estimate the work from both page limits, so a cluster of large covers does
+// not leave a single range responsible for nearly all the page requests.
+// Evaluate the gate first to skip weighted ranges when one page is enough.
+const rangeQuery = `WITH has_more AS (
+    SELECT 1 WHERE CASE
+      WHEN EXISTS (SELECT 1 FROM games WHERE id > '' COLLATE NOCASE LIMIT 1 OFFSET ${pageSize}) THEN 1
+      ELSE (SELECT total(${rowBytes}) > ${pageBytes} FROM games WHERE id > '' COLLATE NOCASE)
+    END
+  ), weights AS (
+    SELECT id, max(${pageBytes / pageSize}, ${rowBytes}) AS weight
+    FROM has_more CROSS JOIN games WHERE id > '' COLLATE NOCASE
+  ), progress AS (
+    SELECT id, sum(weight) OVER (ORDER BY id COLLATE NOCASE ROWS UNBOUNDED PRECEDING) AS used,
+      sum(weight) OVER () AS total FROM weights
+  )
+  SELECT max(id COLLATE NOCASE) AS range_end FROM progress
+  GROUP BY min(${rangeCount - 1}, (used - 1) * ${rangeCount} / total) ORDER BY range_end COLLATE NOCASE`;
+
+export async function listGamePage(db, after = '', expectedVersion = null, { through = null, manifest = false } = {}) {
   if (after && (!isGameId(after) || !versionMatches(expectedVersion))) {
     fail(400, 'collection_invalid_page');
   }
-  const [state, page] = await db.batch([
+  const ranged = through !== null;
+  if (ranged && (!after || !isGameId(through) || through.toLowerCase() <= after.toLowerCase())) {
+    fail(400, 'collection_invalid_page');
+  }
+  const [state, page, ranges] = await db.batch([
     db.prepare(readVersion),
-    sql(db, pageQuery, after, pageSize + 1, pageBytes),
+    sql(db, pageQuery(ranged), after, ...(ranged ? [through] : []), pageSize + 1, pageBytes),
+    ...(manifest && !after ? [db.prepare(rangeQuery)] : []),
   ]);
   const collectionVersion = state.results[0].version;
   if (after && collectionVersion !== expectedVersion) fail(409, 'collection_changed');
   const games = page.results.slice(0, pageSize).filter(row => row.page_bytes <= pageBytes).map(publicGame);
-  return { games, collectionVersion, nextGameId: page.results.length > games.length ? games.at(-1).id : null };
+  const nextGameId = page.results.length > games.length ? games.at(-1)?.id : null;
+  if (nextGameId === undefined) fail(409, 'collection_invalid_page');
+  const rangeEnds = nextGameId && ranges?.results.map(row => row.range_end)
+    .filter(id => id.toLowerCase() > nextGameId.toLowerCase());
+  return { games, collectionVersion, nextGameId,
+    ...(rangeEnds?.length > 1 ? { rangeEnds } : {}),
+    ...(ranged ? { throughGameId: through } : {}),
+  };
 }
 export const findGame = (db, id) => sql(db, 'SELECT * FROM games WHERE id = ?', id).first();
 export const sameGame = (a, b) => columns.every(key => a[key] === b[key]);

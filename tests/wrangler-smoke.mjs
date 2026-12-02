@@ -12,13 +12,15 @@ const password = process.env.SAVEPOINT_TEST_PASSWORD;
 if (!username || !password) throw new Error('Set SAVEPOINT_TEST_USERNAME and SAVEPOINT_TEST_PASSWORD.');
 
 let cookie;
-async function request(expected, { body, query = '', origin = baseUrl, type = 'application/json', withCookie = true } = {}) {
+async function request(expected, { body, query = '', origin = baseUrl, type = 'application/json',
+  withCookie = true, headers = {} } = {}) {
   const response = await fetch(baseUrl + '/api/games.php' + query, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
       'Accept-Language': 'en',
       ...(withCookie && cookie ? { Cookie: cookie } : {}),
       ...(body === undefined ? {} : { Origin: origin, 'Content-Type': type }),
+      ...headers,
     },
     ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
   });
@@ -33,8 +35,12 @@ const post = (body, expected = 200, options) => request(expected, { body, ...opt
 const page = await fetch(baseUrl + '/');
 assert.equal(page.status, 200);
 assert.equal(await page.text(), await readFile(new URL('../public/index.html', import.meta.url), 'utf8'));
-const cspSources = new Set((page.headers.get('content-security-policy') ?? '').split(/[;\s]+/));
+const policy = page.headers.get('content-security-policy') ?? '';
+const cspSources = new Set(policy.split(/[;\s]+/));
 assert(cspSources.has('https://challenges.cloudflare.com'));
+const imageSources = policy.split(';').map(directive => directive.trim().split(/\s+/))
+  .find(([name]) => name === 'img-src');
+assert.deepEqual(imageSources, ['img-src', "'self'", 'data:', 'blob:']);
 assert.equal((await fetch(baseUrl + '/.dev.vars')).status, 404);
 assert.equal((await fetch(baseUrl + '/api/')).status, 403);
 assert.equal((await fetch(baseUrl + '/api/unknown.php')).status, 404);
@@ -42,6 +48,9 @@ const anonymous = (await request(401)).result;
 assert.equal(anonymous.captcha.provider, 'turnstile');
 assert.equal((await request(401, { query: '?session=1' })).result.captcha, undefined);
 await request(400, { query: '?session=1&cover=1' });
+await request(400, { query: '?through=game-100', headers: { 'X-Savepoint-Collection': 'paged' } });
+const privatePreview = { action: 'preview-cover', url: 'https://covers.example.test/image.png' };
+assert.equal((await post(privatePreview, 401, { withCookie: false })).result.captcha, undefined);
 await post({ action: 'login' }, 403, { origin: 'https://other.example' });
 await post({}, 415, { type: 'multipart/form-data' });
 await post('{"large":"' + 'a'.repeat(65536) + '"}', 413);
@@ -56,6 +65,7 @@ cookie = setCookie.split(';')[0];
 assert.equal(login.result.session.absoluteExpiresAt - login.result.session.authenticatedAt, 28800);
 assert.equal(login.result.session.idleExpiresAt - login.result.session.lastActivityAt, 1800);
 await request(200, { query: '?session=1' });
+await post(privatePreview, 422);
 assert.equal((await post({ action: 'ai-status' })).result.available, false);
 
 const saved = {
@@ -79,7 +89,9 @@ await post({ action: 'migrate', games: [{ ...saved, id: 'rollback-probe' }, save
 assert.deepEqual((await request(200)).result.games.map(game => game.id), [saved.id]);
 await post({ action: 'delete', id: saved.id, revision: edited.revision, delta: true });
 
-const games = Array.from({ length: 180 }, (_, index) => ({ ...saved, id: 'staged-' + index, title: 'ź'.repeat(200) }));
+const games = Array.from({ length: 900 }, (_, index) => ({
+  ...saved, id: 'staged-' + String(index).padStart(4, '0'), title: 'ź'.repeat(200),
+}));
 const archive = Buffer.from(JSON.stringify(games));
 assert.ok(archive.length > 65536);
 const { uploadId, chunkBytes } = (await post({ action: 'collection-upload-start', mode: 'replace', size: archive.length })).result;
@@ -93,6 +105,19 @@ const finish = await post({ action: 'collection-upload-finish', uploadId });
 assert.equal(finish.result.inserted, games.length);
 assert.equal(finish.result.games.length, games.length);
 assert.equal((await post({ action: 'collection-upload-finish', uploadId })).result.inserted, games.length);
+const pagingHeaders = { 'X-Savepoint-Collection': 'paged', 'X-Savepoint-Collection-Ranges': '1' };
+const { result: firstPage } = await request(200, { headers: pagingHeaders });
+assert.equal(firstPage.games.length, 256);
+assert.ok(firstPage.rangeEnds.length > 1 && firstPage.rangeEnds.length <= 4);
+const remainders = await Promise.all(firstPage.rangeEnds.map(async (through, index) => {
+  const after = index ? firstPage.rangeEnds[index - 1] : firstPage.nextGameId;
+  const query = '?' + new URLSearchParams({ after, through, version: String(firstPage.collectionVersion) });
+  const { result } = await request(200, { query, headers: pagingHeaders });
+  assert.equal(result.throughGameId, through);
+  assert.equal(result.nextGameId, null);
+  return result.games;
+}));
+assert.deepEqual([...firstPage.games, ...remainders.flat()].map(game => game.id), games.map(game => game.id));
 await post({ action: 'replace', games: [] });
 assert.deepEqual((await request(200)).result.games, []);
 assert.match((await post({ action: 'logout' })).response.headers.get('set-cookie'), /Max-Age=0/i);

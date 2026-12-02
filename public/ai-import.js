@@ -13,6 +13,7 @@
   const MAX_GAMES = 32;
   const LEGACY_CHUNK_BYTES = 45000;
   const MAX_CHUNK_BYTES = 131072;
+  const COVER_PREVIEW_TIMEOUT = 10000;
   const CHUNK_RETRY_DELAYS = [300, 1000];
   const EDITIONS = [['Fizyczne', 'Physical'], ['Cyfrowe', 'Digital'], ['Fizyczne i cyfrowe', 'Physical and digital']];
   const STATUSES = [['Do ogrania', 'To play'], ['W trakcie', 'In progress'], ['Ograna', 'Completed']];
@@ -731,6 +732,9 @@
       let revision = 0;
       let timer = null;
       let loader = null;
+      let watchdog = null;
+      let requestController = null;
+      let objectUrl = null;
       function refresh() {
         if (disposed) return;
         const name = title.value.trim();
@@ -746,6 +750,14 @@
         loader.removeAttribute('src');
         loader = null;
       }
+      function releaseSource() {
+        clearTimeout(watchdog);
+        watchdog = null;
+        requestController?.abort();
+        requestController = null;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        objectUrl = null;
+      }
       function clear() {
         revision++;
         if (pendingCoverPreviews.delete(frame)) coverPreviewObserver.unobserve(frame);
@@ -754,6 +766,7 @@
         clearLoader();
         image.onload = image.onerror = null;
         image.removeAttribute('src');
+        releaseSource();
         image.hidden = true;
         placeholder.hidden = false;
       }
@@ -767,37 +780,50 @@
         if (!url) return;
         const version = revision;
         const token = operation;
+        let failedLoad = false;
         const active = () => !disposed && version === revision && current(token) && frame.isConnected
           && coverAddress(cover.value.trim()) === url;
         function failed() {
-          if (!active()) return;
+          if (!active() || failedLoad) return;
+          failedLoad = true;
           clearLoader();
           image.onerror = null;
           image.removeAttribute('src');
+          releaseSource();
           image.hidden = true;
           placeholder.hidden = false;
           previewPhase = 'error';
           refresh();
         }
-        function load() {
+        async function load() {
           timer = null;
           if (!active()) return;
-          const pending = new Image();
-          loader = pending;
-          pending.referrerPolicy = 'no-referrer';
-          pending.decoding = 'async';
-          pending.onerror = failed;
-          pending.onload = () => {
-            if (!active() || loader !== pending) return;
-            clearLoader();
-            image.onerror = failed;
-            image.src = url;
-            image.hidden = false;
-            placeholder.hidden = true;
-            previewPhase = 'ready';
-            refresh();
-          };
-          pending.src = url;
+          watchdog = setTimeout(failed, COVER_PREVIEW_TIMEOUT);
+          requestController = typeof AbortController === 'function' ? new AbortController() : null;
+          try {
+            const blob = await options.requestCoverPreview(url, generation, requestController?.signal);
+            if (!active() || failedLoad) return;
+            requestController = null;
+            const source = objectUrl = URL.createObjectURL(blob);
+            const pending = new Image();
+            loader = pending;
+            pending.referrerPolicy = 'no-referrer';
+            pending.decoding = 'async';
+            pending.onerror = failed;
+            pending.onload = () => {
+              if (!active() || loader !== pending || failedLoad) return;
+              clearTimeout(watchdog);
+              watchdog = null;
+              clearLoader();
+              image.onerror = failed;
+              image.src = source;
+              image.hidden = false;
+              placeholder.hidden = true;
+              previewPhase = 'ready';
+              refresh();
+            };
+            pending.src = source;
+          } catch { failed(); }
         }
         if (waitForView) observeCoverPreview(frame, load);
         else if (immediate) load();

@@ -21,6 +21,18 @@ function setup({ existing = [], language = 'pl', camera, bitmap, decoder, observ
   const test = harness();
   test.seed(existing);
   const calls = [], notices = [], saved = [], encoders = [], streams = [];
+  const previewRequests = [], previewBlobs = new WeakMap(), previewSources = new Map(), revoked = [];
+  test.context.URL = class extends URL {
+    static createObjectURL(blob) {
+      const source = super.createObjectURL(blob);
+      if (previewBlobs.has(blob)) previewSources.set(source, previewBlobs.get(blob));
+      return source;
+    }
+    static revokeObjectURL(source) {
+      revoked.push(source);
+      super.revokeObjectURL(source);
+    }
+  };
   let sequence = 0, active = true, currentLanguage = language;
   const bytes = Uint8Array.from({ length: photoBytes }, (_, index) => index % 251);
   const originalCreate = test.document.createElement;
@@ -61,6 +73,12 @@ function setup({ existing = [], language = 'pl', camera, bitmap, decoder, observ
     }));
   const controller = test.context.window.SavepointAiImport.create({
     button, backdrop,
+    async requestCoverPreview(url, generation, signal) {
+      const blob = new Blob(['synthetic cover bytes'], { type: 'image/png' });
+      previewBlobs.set(blob, url);
+      previewRequests.push({ url, generation, signal });
+      return blob;
+    },
     request(body, generation, signal, transportOptions) {
       const call = { body, generation, signal, transportOptions, ...deferred() }; calls.push(call); return call.promise;
     },
@@ -103,10 +121,11 @@ function setup({ existing = [], language = 'pl', camera, bitmap, decoder, observ
       placeholder: frame.querySelector('.cover-preview-placeholder'), title: frame.querySelector('.cover-preview-title'),
       status: frame.querySelector('.cover-preview-status') };
   };
-  function editCover(index, value, commit = false) {
+  async function editCover(index, value, commit = false) {
     const input = field(index, 'coverUrl'); input.value = value;
     test.fire(input, commit ? 'change' : 'input');
     if (!commit) test.runTimers(200);
+    await flush();
   }
   const platforms = index => card(index).querySelectorAll('.platform-option input');
   const tabs = index => card(index).querySelectorAll('.platform-tabs [role="tab"]');
@@ -116,7 +135,11 @@ function setup({ existing = [], language = 'pl', camera, bitmap, decoder, observ
   }
   function confirm() { const input = query('#aiImportConfirm'); input.checked = true; test.fire(input, 'change'); }
   function clickSave() { test.fire(query('#aiImportSave'), 'click'); }
-  return { ...test, calls, notices, saved, encoders, streams, bytes, controller, button, backdrop, query, open, photo, identify, field, card, preview, editCover, platforms, tabs, pick, platformGroups, confirm, clickSave,
+  return { ...test, calls, notices, saved, encoders, streams, bytes, controller, button, backdrop, query, open, photo, identify, field, card, preview, editCover, platforms, tabs, pick, platformGroups, confirm, clickSave, previewRequests, revoked,
+    remoteSource(image) {
+      assert.match(image.src, /^blob:/, 'Browser cover images must use a local object URL');
+      return previewSources.get(image.src);
+    },
     setLanguage(value) { currentLanguage = value; controller.refreshLanguage(); }, expire() { active = false; controller.clearPrivateData(); } };
 }
 
@@ -316,7 +339,7 @@ async function main() {
   }
   {
     const test = setup(); await test.open(); await test.photo(); await test.identify([firstGame]);
-    test.editCover(0, 'https://okładka.example/gry/Żółć.jpg', true);
+    await test.editCover(0, 'https://okładka.example/gry/Żółć.jpg', true);
     test.confirm(); test.clickSave(); await flush();
     const save = test.calls.at(-1);
     assert.equal(save.body.delta, true);
@@ -326,10 +349,10 @@ async function main() {
     save.reject(rejected); await flush();
     assert.equal(test.field(0, 'title').disabled, false);
     assert.equal(test.query('.ai-import-retry-hint').hidden, true);
-    test.editCover(0, 'http://images.example/cover.png', true);
+    await test.editCover(0, 'http://images.example/cover.png', true);
     test.confirm(); test.clickSave(); await flush();
     assert.equal(test.calls.at(-1), save, 'Insecure replacement covers never reach the batch API');
-    test.editCover(0, 'https://images.example/cover.png', true);
+    await test.editCover(0, 'https://images.example/cover.png', true);
     test.confirm(); test.clickSave(); await flush();
     test.calls.at(-1).resolve({ addedGames: [], inserted: 1 }); await flush();
     assert.equal(test.saved.length, 1);
@@ -481,9 +504,9 @@ async function main() {
     const suggestion = index => test.card(index).querySelector('.ai-import-cover-suggestion');
     assert.equal(test.field(0, 'coverUrl').value, firstUrl);
     assert.equal(test.field(1, 'coverUrl').value, secondUrl);
-    assert.deepEqual(test.images.map(image => image.src), [firstUrl, secondUrl], 'Suggested covers begin loading with the results');
+    assert.deepEqual(test.images.map(test.remoteSource), [firstUrl, secondUrl], 'Suggested covers request private previews with the results');
     test.images[0].onload();
-    assert.equal(test.preview(0).image.src, firstUrl);
+    assert.equal(test.remoteSource(test.preview(0).image), firstUrl);
     assert.equal(test.preview(0).image.referrerPolicy, 'no-referrer');
     assert.equal(suggestion(0).querySelector('a').href, sourceUrl);
     assert.equal(suggestion(0).querySelector('a').textContent, 'Źródło w Wikipedii');
@@ -494,10 +517,10 @@ async function main() {
     assert.equal(suggestion(0).querySelector('a').textContent, 'Source on Wikipedia');
     test.confirm();
     const replacement = 'https://images.example.invalid/own-cover.png';
-    test.editCover(0, replacement, true);
+    await test.editCover(0, replacement, true);
     assert(suggestion(0).hidden && !suggestion(1).hidden);
     assert.equal(test.query('#aiImportConfirm').checked, false, 'Changing a suggested cover requires review again');
-    test.editCover(1, '', true);
+    await test.editCover(1, '', true);
     assert(suggestion(1).hidden);
     assert.equal(test.preview(1).image.src, '');
     test.confirm(); test.clickSave(); await flush();
@@ -567,10 +590,10 @@ async function main() {
     }
     for (const url of ['javascript:alert(1)', 'data:image/svg+xml,<svg onload=alert(1)>', 'file:///tmp/private.jpg',
       '/private-cover.jpg', 'https://user:secret@invalid.example/cover.jpg', 'https://invalid.example/' + 'ą'.repeat(1050)]) {
-      test.editCover(0, url); assert.equal(test.images.length, 0, 'Invalid cover addresses must not start image work');
+      await test.editCover(0, url); assert.equal(test.images.length, 0, 'Invalid cover addresses must not start image work');
       assert.equal(test.preview(0).status.textContent, 'Wpisz poprawny adres okładki');
     }
-    test.editCover(0, ''); test.field(0, 'title').value = ''; test.fire(test.field(0, 'title'), 'input');
+    await test.editCover(0, ''); test.field(0, 'title').value = ''; test.fire(test.field(0, 'title'), 'input');
     assert.equal(test.preview(0).title.textContent, 'Twoja okładka');
     test.setLanguage('en');
     assert.equal(test.preview(0).title.textContent, 'Your cover');
@@ -583,18 +606,18 @@ async function main() {
   {
     const test = setup(); await test.open(); await test.photo(); await test.identify();
     const callsBefore = test.calls.length;
-    test.editCover(0, 'https://images.example.invalid/first.jpg');
+    await test.editCover(0, 'https://images.example.invalid/first.jpg');
     const first = test.images.at(-1);
     assert.equal(first.referrerPolicy, 'no-referrer'); assert.equal(first.decoding, 'async');
     assert.equal(test.preview(0).status.textContent, 'Wczytuję okładkę…');
-    test.editCover(1, 'http://images.example.invalid/second.jpg', true);
+    await test.editCover(1, 'http://images.example.invalid/second.jpg', true);
     const second = test.images.at(-1); assert.notEqual(first, second);
     second.onload();
     assert.equal(test.preview(1).image.hidden, false); assert.equal(test.preview(1).placeholder.hidden, true);
-    assert.equal(test.preview(1).image.src, 'http://images.example.invalid/second.jpg');
+    assert.equal(test.remoteSource(test.preview(1).image), 'http://images.example.invalid/second.jpg');
     assert.equal(test.preview(0).image.hidden, true, 'A different row finishing must not reveal this row');
     first.onload();
-    assert.equal(test.preview(0).image.src, 'https://images.example.invalid/first.jpg');
+    assert.equal(test.remoteSource(test.preview(0).image), 'https://images.example.invalid/first.jpg');
     assert.equal(test.preview(0).image.referrerPolicy, 'no-referrer');
     assert.equal(test.preview(0).status.textContent, 'Podgląd okładki');
     const title = 'Synthetic <img src=x onerror=alert(1)> title';
@@ -610,10 +633,11 @@ async function main() {
     assert.equal(test.preview(1).status.textContent, 'Could not load the cover');
     assert.equal(test.preview(0).image.hidden, false, 'One failed cover must not clear the other row');
     test.setLanguage('pl'); assert.equal(test.preview(1).status.textContent, 'Nie udało się wczytać okładki');
-    test.editCover(0, ''); assert.equal(test.preview(0).image.getAttribute('src'), null);
+    await test.editCover(0, ''); assert.equal(test.preview(0).image.getAttribute('src'), null);
     assert.equal(test.preview(0).image.hidden, true); assert.equal(test.preview(0).status.textContent, 'Wklej adres okładki');
     assert.equal(test.calls.length, callsBefore); test.controller.destroy();
-    console.log('PASS: cover loads are independent per game, omit referrers, follow titles and language, and expose load failures without API calls');
+    assert.equal(test.previewRequests.length,2);
+    console.log('PASS: cover loads use local blobs per game, follow titles and language, and expose load failures');
   }
   {
     const test = setup(); await test.open(); await test.photo(); await test.identify([firstGame]);
@@ -621,20 +645,20 @@ async function main() {
     input.value = 'https://images.example.invalid/old.jpg'; test.fire(input, 'input');
     input.value = 'https://images.example.invalid/new.jpg'; test.fire(input, 'input');
     assert.equal(test.images.length, 0, 'Typing must wait for the debounce');
-    test.runTimers(200); assert.equal(test.images.length, 1);
+    test.runTimers(200);await flush();assert.equal(test.images.length, 1);
     const old = test.images.at(-1), lateLoad = old.onload, lateError = old.onerror;
-    assert.equal(old.src, 'https://images.example.invalid/new.jpg');
-    test.editCover(0, 'https://images.example.invalid/committed.jpg', true);
+    assert.equal(test.remoteSource(old), 'https://images.example.invalid/new.jpg');
+    await test.editCover(0, 'https://images.example.invalid/committed.jpg', true);
     assert.equal(test.images.length, 2, 'Committing a URL must load immediately');
     assert.equal(old.onload, null); assert.equal(old.onerror, null); assert.equal(old.getAttribute('src'), null);
     const latest = test.images.at(-1); latest.onload();
     lateLoad(); lateError();
-    assert.equal(test.preview(0).image.src, 'https://images.example.invalid/committed.jpg');
+    assert.equal(test.remoteSource(test.preview(0).image), 'https://images.example.invalid/committed.jpg');
     assert.equal(test.preview(0).image.hidden, false);
     const staleDisplayError = test.preview(0).image.onerror;
-    test.editCover(0, 'https://images.example.invalid/final.jpg'); test.images.at(-1).onload(); staleDisplayError();
-    assert.equal(test.preview(0).image.src, 'https://images.example.invalid/final.jpg');
-    test.editCover(0, 'https://images.example.invalid/failure.jpg', true); test.images.at(-1).onerror();
+    await test.editCover(0, 'https://images.example.invalid/final.jpg'); test.images.at(-1).onload(); staleDisplayError();
+    assert.equal(test.remoteSource(test.preview(0).image), 'https://images.example.invalid/final.jpg');
+    await test.editCover(0, 'https://images.example.invalid/failure.jpg', true); test.images.at(-1).onerror();
     assert.equal(test.preview(0).image.hidden, true); assert.equal(test.preview(0).placeholder.hidden, false);
     assert.equal(test.preview(0).status.textContent, 'Nie udało się wczytać okładki');
     test.controller.destroy();
@@ -643,11 +667,13 @@ async function main() {
   {
     for (const cleanup of ['skip', 'photo', 'close', 'expire']) {
       const test = setup(); await test.open(); await test.photo(); await test.identify();
-      test.editCover(0, 'https://images.example.invalid/private-loaded.jpg', true);
+      await test.editCover(0, 'https://images.example.invalid/private-loaded.jpg', true);
       test.images.at(-1).onload();
       const first = test.preview(0), staleDisplayError = first.image.onerror;
-      test.editCover(1, 'https://images.example.invalid/private-pending.jpg', true);
+      const firstSource = first.image.src;
+      await test.editCover(1, 'https://images.example.invalid/private-pending.jpg', true);
       const loader = test.images.at(-1), staleLoad = loader.onload, staleError = loader.onerror;
+      const secondSource = loader.src;
       const second = test.preview(1);
       // A pending debounce must not start another request after private cleanup.
       const input = test.field(1, 'coverUrl'); input.value = 'https://images.example.invalid/private-deferred.jpg'; test.fire(input, 'input');
@@ -666,6 +692,7 @@ async function main() {
         assert.equal(preview.image.isConnected, false);
       }
       assert.equal(loader.onload, null); assert.equal(loader.onerror, null); assert.equal(loader.getAttribute('src'), null);
+      assert(test.revoked.includes(firstSource) && test.revoked.includes(secondSource));
       assert.equal(test.backdrop.querySelectorAll('[data-ai-candidate]').length, 0);
       test.controller.destroy();
     }
@@ -685,6 +712,7 @@ async function main() {
     assert.equal(observed.size,2);
     const first=test.preview(0).frame;
     visibility([{target:first,isIntersecting:true}]);
+    await flush();
     assert.equal(test.images.length,1);
     assert.equal(observed.size,1);
     test.controller.close();

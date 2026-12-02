@@ -151,6 +151,7 @@ function harness(options = {}) {
   }
   get children(){return this.childNodes.filter(node=>node.nodeType===1);}
   get firstElementChild(){return this.children[0]??null;}
+  get lastElementChild(){return this.children.at(-1)??null;}
   get firstChild(){return this.childNodes[0]??null;}
   get id(){return this.attrs.id??'';}set id(value){this.attrs.id=String(value);}
   get className(){return this.attrs.class??'';}set className(value){this.attrs.class=String(value);}
@@ -315,6 +316,11 @@ function harness(options = {}) {
  return {context,nodes,document,requests,timers,events,windowEvents,images,imageAssignments,reportedValidity,fire,metadata,
   seed(games){context.syntheticGames=games;context.syntheticSession=metadata();vm.runInContext('games=syntheticGames;authenticated=false;applySessionMetadata(syntheticSession,sessionClock());authenticated=true;',context);nodes.appShell.hidden=false;nodes.authScreen.hidden=true;},
   respond(index,status,payload){const action=requests[index].options.body?JSON.parse(requests[index].options.body).action:'';if(options.autoSession!==false&&payload?.ok===true&&action!=='logout'&&!Object.hasOwn(payload,'session'))payload={...payload,session:metadata()};requests[index].settled=true;requests[index].resolve({status,ok:status>=200&&status<300,json:async()=>payload});},
+  respondImage(index,status=200,type='image/png'){
+   const blob=new Blob(['synthetic cover bytes'],{type});
+   requests[index].settled=true;
+   requests[index].resolve({status,ok:status>=200&&status<300,headers:new Headers({'Content-Type':type,'Content-Length':String(blob.size)}),blob:async()=>blob});
+  },
   runTimers(delay){const pending=timers.filter(timer=>!timer.cleared&&(delay===undefined||timer.delay===delay));for(const timer of pending){timer.cleared=true;timer.handler();}},
   runDueTimers(){const pending=timers.filter(timer=>!timer.cleared&&timer.createdAt+timer.delay<=now());for(const timer of pending){timer.cleared=true;timer.handler();}},
   query(selector){return document.querySelector(selector);},queryAll(selector){return document.querySelectorAll(selector);}

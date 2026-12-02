@@ -1,7 +1,7 @@
 import { ApiError, fail, failedCheck, json, now, object, parseJson, readBounded, securityHeaders } from './http.mjs';
 import { challenge, getSession, login, logout, sessionMetadata, validateTransport } from './auth.mjs';
 import { collectionAction, listGamePage, listGames } from './collection.mjs';
-import { backupCover, coverStatuses, serveCover } from './covers.mjs';
+import { backupCover, coverStatuses, previewCover, serveCover } from './covers.mjs';
 import { aiAction, aiActions } from './ai.mjs';
 import { aiLargeChunkFormat } from './uploads.mjs';
 
@@ -74,11 +74,14 @@ export async function onRequest(context) {
     const cover = method === 'GET' && url.searchParams.has('cover');
     const passive = method === 'GET' && url.searchParams.has('session');
     const paged = request.headers.get('X-Savepoint-Collection') === 'paged';
+    const manifest = request.headers.get('X-Savepoint-Collection-Ranges') === '1';
     const after = url.searchParams.get('after');
     const version = url.searchParams.get('version');
-    if (after !== null || version !== null) {
+    const through = url.searchParams.get('through');
+    if (after !== null || version !== null || through !== null) {
       if (!paged || method !== 'GET' || cover || passive || !after || !/^(?:0|[1-9]\d*)$/.test(version ?? '')
-        || url.searchParams.getAll('after').length !== 1 || url.searchParams.getAll('version').length !== 1) {
+        || url.searchParams.getAll('after').length !== 1 || url.searchParams.getAll('version').length !== 1
+        || (through !== null && (!through || url.searchParams.getAll('through').length !== 1))) {
         fail(400, 'collection_invalid_page');
       }
     }
@@ -87,7 +90,8 @@ export async function onRequest(context) {
     }
     const db = env.DB;
     if (!db) fail(503, 'configuration_incomplete');
-    const snapshot = () => paged ? listGamePage(db, after ?? '', version === null ? null : Number(version))
+    const snapshot = () => paged ? listGamePage(db, after ?? '', version === null ? null : Number(version),
+      { through, manifest })
       : listGames(db).then(games => ({ games }));
     if (action === 'logout') {
       const { cookie, revoked } = await logout(db, request, body);
@@ -104,15 +108,19 @@ export async function onRequest(context) {
     }
     if (!session) {
       if (ai) fail(401, 'ai_session_expired', { authRequired: true });
-      fail(401, 'authentication_required', { authRequired: true, ...(cover || passive ? {} : { captcha: challenge(env, url) }) });
+      fail(401, 'authentication_required', { authRequired: true,
+        ...(cover || passive || action === 'preview-cover' ? {} : { captcha: challenge(env, url) }) });
     }
+    const coverOptions = { local: url.hostname, configuredHosts: env.COVER_BACKUP_ALLOWED_HOSTS };
+    if (action === 'preview-cover') return await previewCover(db, session, body.url, coverOptions);
     const bucket = env.COVERS;
     if ((cover || coverActions.has(action)) && !bucket) fail(503, 'configuration_incomplete');
     if (cover) {
       const id = url.searchParams.getAll('cover').length === 1 ? url.searchParams.get('cover') : null;
       const versions = url.searchParams.getAll('v');
       const revision = versions.length > 1 ? null : versions[0];
-      return await serveCover(db, bucket, id, { revision, waitUntil: promise => context.waitUntil(promise) });
+      return await serveCover(db, bucket, id, { ...coverOptions, revision, session,
+        waitUntil: promise => context.waitUntil(promise) });
     }
     let result;
     if (passive) result = {};
