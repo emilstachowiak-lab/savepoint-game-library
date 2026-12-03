@@ -1,4 +1,5 @@
-// Gemini proposes pairs. Collection writes require a separate, explicit choice.
+// Find exact duplicates and ask Gemini about similar pairs. Collection writes
+// require a separate, explicit choice.
 (() => {
   'use strict';
 
@@ -30,8 +31,8 @@
   }
 
   async function createScanner(games) {
-    const input = games.map(({ id, revision, title }) => ({ id, revision, title }));
-    const source = './duplicate-candidates.mjs?v=20261202';
+    const input = games.map(({ id, revision, title, platform }) => ({ id, revision, title, platform }));
+    const source = './duplicate-candidates.mjs?v=20261203';
     let worker;
     if (typeof Worker === 'function') {
       try { worker = new Worker(new URL(source, document.baseURI), { type: 'module' }); } catch {}
@@ -115,25 +116,33 @@
       updateStatus(view);
     }
 
-    function showError(view, error, polish, english) {
+    function showError(view, error, polish, english, partial = false) {
       const translated = error?.payload?.error || error?.englishMessage ? options.errorText?.(error) : null;
-      status(view, translated?.[0] || polish, translated?.[1] || english, true);
+      const message = [translated?.[0] || polish, translated?.[1] || english];
+      if (partial) {
+        message[0] = 'Sprawdzanie przerwano po części kolekcji. ' + message[0];
+        message[1] = 'The scan stopped after checking part of the collection. ' + message[1];
+      }
+      status(view, ...message, true);
+    }
+
+    function updatePanelControls(panel, busy) {
+      for (const radio of panel.radios) radio.disabled = busy;
+      panel.merge.disabled = busy || panel.keepId === null;
+      panel.remove.disabled = busy || panel.keepId === null;
+      panel.cancel.disabled = busy;
+      panel.apply.disabled = busy;
     }
 
     function updateControls(view) {
       const busy = Boolean(view.scan || pendingWrite);
       view.scanButton.disabled = busy;
-      view.scanButton.textContent = view.cursor
-        ? text('Sprawdź kolejne pary z Gemini', 'Check more pairs with Gemini')
-        : text('Sprawdź z Gemini', 'Check with Gemini');
+      view.scanButton.textContent = view.resume
+        ? text('Wznów sprawdzanie', 'Resume scan')
+        : text('Sprawdź powtórzenia', 'Check for duplicates');
+      view.limit.hidden = !view.resume;
       view.results.setAttribute('aria-busy', String(busy));
-      for (const panel of view.panels) {
-        for (const radio of panel.radios) radio.disabled = busy;
-        panel.merge.disabled = busy || panel.keepId === null;
-        panel.remove.disabled = busy || panel.keepId === null;
-        panel.cancel.disabled = busy;
-        panel.apply.disabled = busy;
-      }
+      for (const panel of view.panels) updatePanelControls(panel, busy);
     }
 
     function selectedGames(panel) {
@@ -257,14 +266,17 @@
         previous.focus();
       });
       panel.apply.addEventListener('click', () => void apply(view, panel));
+      updatePanelControls(panel, Boolean(view.scan || pendingWrite));
       view.panels.push(panel);
     }
 
     function resetScan(view) {
       view.local?.scanner.close();
       view.local = null;
+      view.games = null;
       view.cursor = null;
-      view.limit.hidden = true;
+      view.completedPages = 0;
+      view.resume = false;
     }
 
     function clearProposals(view) {
@@ -274,67 +286,95 @@
       view.nextPanel = 0;
     }
 
+    function collectionChanged(view) {
+      clearProposals(view);
+      status(view, 'Kolekcja zmieniła się podczas sprawdzania. Uruchom je ponownie.',
+        'The collection changed during the scan. Start the scan again.', true);
+    }
+
+    async function readCandidatePage(view, games) {
+      if (!view.local) {
+        const scanner = await createScanner(games);
+        if (!current(view)) { scanner.close(); return null; }
+        view.local = { scanner, page: null };
+      }
+      const local = view.local;
+      let position = view.cursor;
+      while (!local.page) {
+        const page = await local.scanner.next(position);
+        if (!current(view)) return null;
+        if (games !== options.getGames()) { collectionChanged(view); return null; }
+        if (page.next && String(page.next) === String(position)) throw new Error('Invalid candidate scan cursor');
+        if (page.pairs.length || !page.next) local.page = page;
+        position = page.next;
+      }
+      return local.page;
+    }
+
     async function scan(view) {
       if (!current(view) || view.scan || pendingWrite) return;
       const controller = new AbortController();
       view.scan = controller;
-      // The cursor belongs to the current collection snapshot. A continuation
-      // appends to this review, while a new scan starts with an empty list.
-      if (!view.cursor && !view.local?.page) clearProposals(view);
-      status(view, view.cursor ? 'Sprawdzam kolejne pary…' : 'Sprawdzam kolekcję…',
-        view.cursor ? 'Checking more pairs…' : 'Checking the collection…');
+      const resuming = view.resume;
+      if (!resuming) clearProposals(view);
+      view.resume = false;
+      status(view, resuming ? 'Wznawiam sprawdzanie…' : 'Sprawdzam kolekcję…',
+        resuming ? 'Resuming the scan…' : 'Checking the collection…');
       updateControls(view);
 
       try {
         await options.ensureReady(view.generation);
         if (!current(view)) return;
-        const body = { action: 'ai-duplicates-scan' };
-        let page;
         const games = options.getGames?.();
-        if (games) {
-          if (view.local && view.local.games !== games) clearProposals(view);
-          if (!view.local) {
-            const scanner = await createScanner(games);
-            if (!current(view)) { scanner.close(); return; }
-            view.local = { scanner, games, page: null };
+        if (resuming && view.games && view.games !== games) { collectionChanged(view); return; }
+        view.games = games;
+        do {
+          const body = { action: 'ai-duplicates-scan' };
+          let page;
+          if (games) {
+            page = await readCandidatePage(view, games);
+            if (!page) return;
+            if (!page.pairs.length) break;
+            body.pairs = page.pairs;
+          } else if (view.cursor) body.cursor = view.cursor;
+          if (!current(view)) return;
+          if (games && games !== options.getGames()) { collectionChanged(view); return; }
+          const result = await options.request(body, view.generation, controller.signal);
+          if (!current(view)) return;
+          if (games && games !== options.getGames()) { collectionChanged(view); return; }
+          if (!Array.isArray(result?.pairs) || !result.pairs.every(validPair)) {
+            throw new Error('Invalid duplicate scan response');
           }
-          const local = view.local;
-          page = local.page;
-          let position = view.cursor;
-          while (!page) {
-            const next = await local.scanner.next(position);
-            if (!current(view)) return;
-            if (games !== options.getGames()) { clearProposals(view); return; }
-            if (next.pairs.length || !next.next) page = next;
-            position = next.next;
+          const next = page ? page.next : typeof result.cursor === 'string' && result.cursor ? result.cursor : null;
+          const invalidContinuation = !page && ((result.limited === true && !next) || (next && next === view.cursor));
+          if (invalidContinuation) throw new Error('Invalid duplicate scan cursor');
+          // A failed request must leave its page available for an explicit retry.
+          view.cursor = next;
+          if (page) view.local.page = null;
+          view.completedPages++;
+          result.pairs.forEach(pair => addPanel(view, pair, view.nextPanel++));
+          if (view.cursor && view.completedPages === 1) {
+            status(view, 'Sprawdzam kolejne pary…', 'Checking more pairs…');
           }
-          local.page = page;
-          body.pairs = page.pairs;
-        } else if (view.cursor) body.cursor = view.cursor;
-        const result = await options.request(body, view.generation, controller.signal);
-        if (!current(view)) return;
-        if (!Array.isArray(result?.pairs) || !result.pairs.every(validPair)) throw new Error('Invalid duplicate scan response');
-        if (page && games !== options.getGames()) { clearProposals(view); return; }
-        view.cursor = page ? page.next : typeof result.cursor === 'string' && result.cursor ? result.cursor : null;
-        if (page) {
-          view.local.page = null;
-          if (!view.cursor) resetScan(view);
-        }
-        view.limit.hidden = !view.cursor && result.limited !== true;
-        result.pairs.forEach(pair => addPanel(view, pair, view.nextPanel++));
-        if (result.pairs.length) {
-          status(view, 'Sprawdź propozycje i wybierz, które wpisy zachować.', 'Review the suggestions and choose which entries to keep.');
+        } while (view.cursor);
+        resetScan(view);
+        if (view.panels.length) {
+          status(view, 'Sprawdzono wszystkie wytypowane pary. Wybierz wpisy do zachowania.',
+            'All candidate pairs have been checked. Choose which entries to keep.');
         } else {
           status(view, 'Nie znaleziono powtórzeń w sprawdzonych parach.', 'No duplicates were found among the pairs checked.');
         }
       } catch (error) {
         if (!current(view)) return;
-        if (error?.status === 409 && (view.cursor || view.local)) {
+        if (error?.status === 409) {
           clearProposals(view);
           if (options.getGames && options.reloadCollection) await options.reloadCollection(view.generation).catch(() => {});
           if (!current(view)) return;
-        } else if (view.local && !view.local.page) resetScan(view);
-        showError(view, error, 'Nie udało się sprawdzić powtórzeń.', 'Could not check for duplicates.');
+        } else {
+          if (view.local && !view.local.page) { view.local.scanner.close(); view.local = null; }
+          view.resume = true;
+        }
+        showError(view, error, 'Nie udało się sprawdzić powtórzeń.', 'Could not check for duplicates.', view.completedPages > 0);
       } finally {
         view.scan = null;
         if (current(view)) updateControls(view);
@@ -424,8 +464,8 @@
 
       const body = element(dialog, 'div', 'duplicates-body');
       const explanation = labelNode(element(body, 'p'),
-        'Google Gemini otrzyma tytuły i platformy prawdopodobnych powtórzeń. Samodzielnie sprawdzisz propozycje przed zapisaniem zmian.',
-        'Google Gemini receives the titles and platforms of likely duplicates. Review the suggestions before saving changes.');
+        'Najpierw aplikacja sprawdza wpisy o tym samym tytule i zestawie platform. Następnie Google Gemini ocenia podobne pary na podstawie tytułów i platform. Przejrzyj propozycje przed zapisaniem zmian.',
+        'The app checks entries with the same title and set of platforms first. Google Gemini then evaluates similar pairs using their titles and platforms. Review the suggestions before saving changes.');
       explanation.id = 'duplicatesExplanation';
       view.scanButton = control(body, 'primary');
       view.scanButton.id = 'duplicatesScan';
@@ -434,8 +474,8 @@
       view.notice.id = 'duplicatesStatus';
       view.notice.tabIndex = -1;
       view.limit = labelNode(element(body, 'p', 'duplicates-limit'),
-        'Jedno wyszukiwanie sprawdza część podobnych par. Możesz samodzielnie uruchomić kolejne sprawdzenie.',
-        'Each scan checks a batch of similar pairs. You can choose to check the next batch.');
+        'Wznowienie rozpocznie sprawdzanie od przerwanej partii.',
+        'Resuming continues from the interrupted batch.');
       view.limit.hidden = true;
       view.results = element(body, 'div', 'duplicates-results');
       view.results.id = 'duplicatesResults';
@@ -451,7 +491,8 @@
       const generation = options.getGeneration();
       if (!options.isCurrent(generation)) return;
       if (options.beforeOpen?.() === false) return;
-      opened = { generation, bindings: [], panels: [], scan: null, status: null, cursor: null, nextPanel: 0 };
+      opened = { generation, bindings: [], panels: [], scan: null, status: null, cursor: null, nextPanel: 0,
+        completedPages: 0, resume: false };
       build(opened);
       backdrop.hidden = false;
       backdrop.classList.add('open');

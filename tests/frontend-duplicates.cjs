@@ -20,6 +20,7 @@ function setup({ games, candidates } = {}) {
   const calls = [], saved = [], reloads = [];
   let language = 'pl';
   let generation = 0;
+  let currentGames = games;
   const button = test.document.createElement('button');
   const backdrop = test.document.createElement('div');
   test.document.tree.append(button, backdrop);
@@ -35,7 +36,10 @@ function setup({ games, candidates } = {}) {
         workers.push(this);
       }
       postMessage(message) {
-        if (message.games) this.scan = candidates.createCandidateScan(message.games);
+        if (message.games) {
+          this.input = message.games;
+          this.scan = candidates.createCandidateScan(message.games);
+        }
         else Promise.resolve().then(() => {
           if (!this.stopped) this.onmessage({ data: candidates.nextCandidatePage(this.scan, message.position) });
         });
@@ -46,7 +50,7 @@ function setup({ games, candidates } = {}) {
   vm.runInContext(source, test.context, { filename: 'duplicates.js' });
   const controller = test.context.window.SavepointDuplicates.create({
     button, backdrop, ensureReady: async () => {},
-    ...(games ? { getGames: () => games } : {}),
+    ...(games ? { getGames: () => currentGames } : {}),
     getGeneration: () => generation,
     isCurrent: owner => owner === generation,
     getLanguage: () => language,
@@ -65,11 +69,11 @@ function setup({ games, candidates } = {}) {
   const click = node => test.fire(node, 'click');
   const status = () => query('#duplicatesStatus').textContent;
   const rows = () => backdrop.querySelectorAll('.duplicates-pair');
-  async function scan(pairs, limited = false) {
+  async function scan(pairs) {
     click(query('#duplicatesScan'));
     await flush();
     assert.deepEqual(calls.at(-1).body, { action: 'ai-duplicates-scan' });
-    calls.at(-1).resolve({ pairs, limited });
+    calls.at(-1).resolve({ pairs, limited: false });
     await flush();
   }
   function choose(row, side, action) {
@@ -79,6 +83,7 @@ function setup({ games, candidates } = {}) {
     click(row.querySelectorAll('.duplicates-actions > button')[action]);
   }
   return { test, backdrop, button, calls, saved, reloads, workers, controller, query, click, status, rows, scan, choose,
+    replaceGames(value) { currentGames = value; },
     switchLanguage() { language = 'en'; controller.refreshLanguage(); },
     logout() { generation++; controller.clearPrivateData(); } };
 }
@@ -93,34 +98,77 @@ async function run() {
     const scan = () => ui.click(ui.query('#duplicatesScan'));
     scan(); await flush();
     const first = ui.calls.at(-1);
+    assert.equal(ui.calls.length, 1, 'Only the current batch can be in flight');
     assert.deepEqual(Object.keys(first.body), ['action', 'pairs']);
     assert.equal(first.body.pairs.length, 32);
     assert(first.body.pairs.every(pair => pair.every(ref => ref.length === 2 && ref[0].startsWith('scan-'))));
+    assert.deepEqual(JSON.parse(JSON.stringify(ui.workers[0].input[0])), {
+      id: games[0].id, title: games[0].title, revision: games[0].revision, platform: games[0].platform,
+    });
     first.reject(Object.assign(new Error('Synthetic unavailable'), { status: 503 })); await flush();
+    assert.match(ui.query('#duplicatesScan').textContent, /Wznów/);
+    assert.equal(ui.calls.length, 1, 'A temporary error needs an explicit resume');
     scan(); await flush();
     assert.deepEqual(ui.calls.at(-1).body, first.body, 'Retry retains the exact candidate batch');
-    ui.calls.at(-1).resolve({ pairs: [], limited: false, cursor: null }); await flush();
-    assert.equal(ui.query('.duplicates-limit').hidden, false);
-    scan(); await flush();
+    ui.calls.at(-1).resolve({ pairs: [pair(games[0], games[1], 'exact')], limited: false, cursor: null }); await flush();
+    assert.equal(ui.calls.length, 3, 'A successful batch automatically starts the next page');
+    assert.equal(ui.rows().length, 1, 'Show approved pairs while the next page is still running');
+    assert.equal(ui.rows()[0].querySelector('input').disabled, true, 'Keep edits disabled while checking the collection');
     const final = ui.calls.at(-1);
     assert.equal(final.body.pairs.length, 13);
     assert.equal(ui.workers.length, 1, 'Continuations reuse the index in one Worker');
-    final.resolve({ pairs: [], limited: false, cursor: null }); await flush();
+    final.reject(Object.assign(new Error('Synthetic quota'), { status: 429, payload: {
+      error: 'Wyczerpano limit', errorEnglish: 'Quota exhausted',
+    } })); await flush();
+    assert.equal(ui.calls.length, 3, 'A quota error cannot trigger a retry loop');
+    assert.equal(ui.rows().length, 1, 'Keep already checked results after a recoverable failure');
+    assert.equal(ui.query('.duplicates-limit').hidden, false);
+    assert.match(ui.status(), /przerwano.*Wyczerpano limit/);
+    scan(); await flush();
+    assert.deepEqual(ui.calls.at(-1).body, final.body, 'Resume sends the same unconfirmed page');
+    ui.calls.at(-1).resolve({ pairs: [pair(games[8], games[9], 'exact-next')], limited: false, cursor: null }); await flush();
+    assert.equal(ui.rows().length, 2, 'Resumed pages append to previous results');
+    assert.equal(ui.rows()[0].querySelector('input').disabled, false);
+    assert.match(ui.status(), /Sprawdzono wszystkie/);
     assert.equal(ui.query('.duplicates-limit').hidden, true);
     assert.equal(ui.workers[0].stopped, true);
     ui.controller.close();
-    console.log('PASS: large scans page locally in one Worker and send only the current bounded batch of references');
+    console.log('PASS: one scan walks bounded pages, displays results progressively and resumes the same batch after a failure');
+  }
+  {
+    const candidates = await import('../public/duplicate-candidates.mjs');
+    const games = Array.from({ length: 10 }, (_, index) => game('pending-' + index,
+      { title: 'Synthetic shared title', revision: 'a'.repeat(64) }));
+    for (const change of ['close', 'collection']) {
+      const ui = setup({ games, candidates });
+      ui.controller.open();
+      ui.click(ui.query('#duplicatesScan')); await flush();
+      ui.calls[0].resolve({ pairs: [pair(games[0], games[1], 'before-change')] }); await flush();
+      assert.equal(ui.calls.length, 2);
+      if (change === 'close') {
+        ui.controller.close();
+        assert.equal(ui.calls[1].signal.aborted, true);
+      } else {
+        ui.replaceGames(games.slice(1));
+      }
+      ui.calls[1].resolve({ pairs: [pair(games[1], games[2], 'stale')] }); await flush();
+      assert.equal(ui.calls.length, 2);
+      assert.equal(ui.rows().length, 0);
+      if (change === 'collection') assert.match(ui.status(), /Kolekcja zmieniła się/);
+      assert.equal(ui.workers[0].stopped, true);
+    }
+    console.log('PASS: closing or changing the collection stops automatic paging and drops stale results');
   }
   {
     const ui = setup();
     ui.click(ui.button);
     assert.equal(ui.calls.length, 0, 'Opening the dialog must not start a scan');
-    assert(ui.query('#duplicatesExplanation').textContent.includes('tytuły i platformy'));
+    assert(ui.query('#duplicatesExplanation').textContent.includes('tytułów i platform'));
     assert.equal(ui.test.document.activeElement, ui.query('#duplicatesScan'));
     const independent = pair(game('other'), game('second-other'), 'separate', 'delete');
-    await ui.scan([pair(left, right, 'first'), pair(right, alternate, 'overlap'), independent], true);
+    await ui.scan([pair(left, right, 'first'), pair(right, alternate, 'overlap'), independent]);
     assert.equal(ui.rows().length, 3);
-    assert.equal(ui.query('.duplicates-limit').hidden, false);
+    assert.equal(ui.query('.duplicates-limit').hidden, true);
     assert(ui.rows()[0].textContent.includes('<img src=x>'));
     assert(ui.rows()[0].textContent.includes('Inna niż w drugim wpisie'));
     assert.equal(ui.query('img'), null, 'Titles are text and stored covers are not fetched');
@@ -206,10 +254,8 @@ async function run() {
     await flush();
     ui.calls.at(-1).resolve({ pairs: [pair(left, right, 'first')], limited: true, cursor: 'next-page' });
     await flush();
-    assert.equal(ui.calls.length, 1, 'The next page requires explicit user action');
-    assert.match(ui.query('#duplicatesScan').textContent, /kolejne pary/);
-    ui.click(ui.query('#duplicatesScan'));
-    await flush();
+    assert.equal(ui.calls.length, 2, 'An older API cursor also continues automatically');
+    assert.match(ui.status(), /kolejne pary/);
     assert.deepEqual(ui.calls.at(-1).body, { action: 'ai-duplicates-scan', cursor: 'next-page' });
     ui.calls.at(-1).resolve({ pairs: [pair(right, alternate, 'second')], limited: false, cursor: null });
     await flush();

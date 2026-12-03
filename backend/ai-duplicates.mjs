@@ -1,8 +1,8 @@
 import { check, encoder, fail, failedCheck, isGameId, isRevision, now, rows, sha256, sql } from './http.mjs';
 import { sessionGuard } from './auth.mjs';
 import { findGame, listGames, normalizePlatform, publicGame } from './collection.mjs';
-import { createCandidateScan } from '../public/duplicate-candidates.mjs';
-import { chooseDuplicates } from './gemini.mjs';
+import { createCandidateScan, exactDuplicateKey } from '../public/duplicate-candidates.mjs';
+import { chooseDuplicates, enabled } from './gemini.mjs';
 
 const editions = ['Fizyczne', 'Cyfrowe', 'Fizyczne i cyfrowe'];
 const stale = () => fail(409, 'ai_duplicates_stale');
@@ -80,13 +80,13 @@ async function matchPairs(db, proposed, legacy) {
 async function legacyPage(db, key, body) {
   // Older open tabs used this endpoint to find candidates themselves. Give
   // small collections a bounded fallback and ask larger ones to refresh.
-  const games = await rows(sql(db, 'SELECT id, title, revision FROM games ORDER BY id LIMIT 41'));
+  const games = await rows(sql(db, 'SELECT id, title, platform, revision FROM games ORDER BY id LIMIT 41'));
   if (games.length > 40) fail(409, 'ai_duplicates_refresh_required');
   const snapshot = await fingerprint(games);
   let position = null;
   if (body.cursor != null) {
     const cursor = await verify(key, body.cursor);
-    if (!Array.isArray(cursor) || cursor.length !== 4 || cursor[0] !== 'cursor-v2'
+    if (!Array.isArray(cursor) || cursor.length !== 4 || cursor[0] !== 'cursor-v3'
       || cursor[1] <= now() || cursor[2] !== snapshot || !Array.isArray(cursor[3])) {
       fail(409, 'ai_duplicates_scan_changed');
     }
@@ -94,7 +94,7 @@ async function legacyPage(db, key, body) {
   }
   const { pairs, next } = createCandidateScan(games, maxPairs)(position);
   return { proposed: pairs.map(pair => pair.map(reference)),
-    cursor: next ? await sign(key, ['cursor-v2', now() + 86400, snapshot, next]) : null };
+    cursor: next ? await sign(key, ['cursor-v3', now() + 86400, snapshot, next]) : null };
 }
 
 export async function scanDuplicates(db, env, session, body) {
@@ -102,9 +102,21 @@ export async function scanDuplicates(db, env, session, body) {
   const legacy = !Object.hasOwn(body, 'pairs');
   const { proposed, cursor } = legacy ? await legacyPage(db, key, body) : { proposed: body.pairs, cursor: null };
   const pairs = await matchPairs(db, proposed, legacy);
-  const options = pairs.map(({ left, right }, index) => ({ index,
-    left: { title: left.title, platform: left.platform }, right: { title: right.title, platform: right.platform } }));
-  const accepted = new Set(options.length ? await chooseDuplicates(db, env, options) : []);
+  const accepted = new Set();
+  const options = [];
+  for (const [index, { left, right }] of pairs.entries()) {
+    const identity = exactDuplicateKey(left);
+    if (identity && identity === exactDuplicateKey(right)) {
+      accepted.add(index);
+    } else {
+      options.push({ index,
+        left: { title: left.title, platform: left.platform }, right: { title: right.title, platform: right.platform } });
+    }
+  }
+  if (options.length) {
+    if (!enabled(env)) fail(503, 'ai_duplicates_not_configured');
+    for (const index of await chooseDuplicates(db, env, options)) accepted.add(index);
+  }
   const review = await Promise.all(pairs.map(async ({ left, right, coversMatch }, index) => {
     if (!accepted.has(index)) return null;
     return { left, right, coversMatch, recommendation: sameDetails(left, right, coversMatch) ? 'delete' : 'merge',

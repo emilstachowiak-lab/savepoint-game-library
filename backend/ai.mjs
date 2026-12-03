@@ -61,10 +61,9 @@ export async function aiAction(db, env, request, session, action, body) {
   const configured = enabled(env);
   if (action === 'ai-status') return { available: configured };
   if (action === 'ai-duplicates-apply') return applyDuplicate(db, session, body);
-  if (!configured) fail(503, {
-    'ai-cover-search': 'ai_cover_search_unavailable',
-    'ai-duplicates-scan': 'ai_duplicates_not_configured',
-  }[action] ?? 'ai_not_configured');
+  if (!configured && action !== 'ai-duplicates-scan') {
+    fail(503, action === 'ai-cover-search' ? 'ai_cover_search_unavailable' : 'ai_not_configured');
+  }
   if (action === 'ai-upload-start') return uploadStart(db, session, 'ai', body);
   if (action === 'ai-upload-chunk') return uploadAppend(db, session, 'ai', body, {
     largeChunk: request.headers.get('X-Savepoint-Upload-Format') === aiLargeChunkFormat,

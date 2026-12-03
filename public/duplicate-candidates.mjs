@@ -62,6 +62,15 @@ function splitTitle(title) {
   return separator ? [title.slice(0, separator.index), title.slice(separator.index + separator[0].length)] : [title];
 }
 
+export function exactDuplicateKey(game) {
+  if (typeof game?.title !== 'string') return '';
+  const title = game.title.trim().replace(/\s+/gu, ' ').toLowerCase().normalize('NFC');
+  const list = typeof game.platform === 'string' ? game.platform.split(',') : game.platform;
+  if (!title || !Array.isArray(list) || list.some(value => typeof value !== 'string')) return '';
+  const platforms = unique(list.map(value => value.trim().toLowerCase().normalize('NFC')).filter(Boolean)).sort();
+  return platforms.length ? JSON.stringify([title, platforms]) : '';
+}
+
 function profile(game) {
   const parts = splitTitle(game.title);
   const words = tokens(game.title);
@@ -82,7 +91,7 @@ function profile(game) {
   const short = shortForms(abbrevWords);
   const expansion = new Set(expansions);
   const shapes = list => new Set([...list].filter(value => /\d/.test(value)).map(value => value.replace(/\d+/g, '#')));
-  return { game, compact, base, words: relevant, numbers, short, expansion, regional: regionalKey(words),
+  return { game, exact: exactDuplicateKey(game), compact, base, words: relevant, numbers, short, expansion, regional: regionalKey(words),
     spelling: spellingKeys(compact),
     shortShapes: shapes(short), expansionShapes: shapes(expansion) };
 }
@@ -113,7 +122,7 @@ function spellingKeys(compact) {
 }
 
 function keys(item, index, phase) {
-  if (phase === 0) {
+  if (phase === 1) {
     const list = index ? [...item.expansion].map(form => 'expansion:' + form) : [];
     for (const form of item.short) {
       const alternate = form !== item.compact;
@@ -199,8 +208,25 @@ function firstIndexAtLeast(values, minimum) {
 }
 
 export function createCandidateScan(games, maxPairs = 32) {
-  const profiles = games.map(profile).filter(item => item.compact)
-    .sort((a, b) => compare(a.compact, b.compact) || compare(a.game.id, b.game.id));
+  const all = games.map(profile);
+  const byExactKey = all.filter(item => item.exact)
+    .sort((a, b) => compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
+  const profiles = all.filter(item => item.compact)
+    .sort((a, b) => compare(a.compact, b.compact) || compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
+  const hasFuzzyCandidates = profiles.length > 1 && (!profiles[0].exact
+    || profiles.some(item => item.exact !== profiles[0].exact));
+  const pairLimit = Number.isSafeInteger(maxPairs) ? Math.min(32, Math.max(1, maxPairs)) : 32;
+
+  // Fuzzy posting lists use profile order, so each run of exact duplicates
+  // can be skipped with a binary search during the later passes.
+  let end = 0;
+  for (const [i, item] of profiles.entries()) {
+    if (i === end) {
+      end++;
+      while (item.exact && profiles[end]?.compact === item.compact && profiles[end].exact === item.exact) end++;
+    }
+    item.exactRunEnd = end;
+  }
   let indexPhase = -1;
   let currentIndex;
   function indexFor(phase) {
@@ -221,26 +247,44 @@ export function createCandidateScan(games, maxPairs = 32) {
     const pairs = [];
     let compared = 0;
     let [phase, startLeft, startRight] = position ?? [0, 0, 0];
-    for (; phase < 2; phase++) {
+    if (phase === 0) {
+      // Emit pairs from contiguous exact-key groups without flattening those
+      // groups into an intermediate array of all possible pairs.
+      for (let left = startLeft; left < byExactKey.length; left++, startRight = 0) {
+        const first = byExactKey[left];
+        for (let right = Math.max(left + 1, startRight); byExactKey[right]?.exact === first.exact; right++) {
+          if (pairs.length === pairLimit) return { pairs, next: [0, left, right] };
+          pairs.push([first.game, byExactKey[right].game]);
+        }
+      }
+      if (pairs.length || !hasFuzzyCandidates) return { pairs, next: hasFuzzyCandidates ? [1, 0, 0] : null };
+      phase = 1;
+      startLeft = startRight = 0;
+    }
+    for (; phase < 3; phase++) {
       const index = indexFor(phase);
       for (let left = startLeft; left < profiles.length; left++, startRight = 0) {
         const first = profiles[left];
-        const minimum = phase === 0 ? startRight : Math.max(left + 1, startRight);
+        const minimum = phase === 1 ? startRight : Math.max(left + 1, startRight);
         const adjacent = new Set();
         for (const key of keys(first, false, phase)) {
           const candidates = index.get(key);
           if (!candidates) continue;
           for (let at = firstIndexAtLeast(candidates, minimum); at < candidates.length; at++) {
-            if (candidates[at] !== left) adjacent.add(candidates[at]);
+            const right = candidates[at];
+            const second = profiles[right];
+            if (first.exact && first.exact === second.exact) {
+              at = firstIndexAtLeast(candidates, second.exactRunEnd) - 1;
+            } else if (right !== left) adjacent.add(right);
           }
         }
         for (const right of [...adjacent].sort((a, b) => a - b)) {
           if (compared++ >= 15000) return { pairs, next: [phase, left, right] };
           const second = profiles[right];
-          if (phase === 0) {
+          if (phase === 1) {
             if (!abbreviates(first, second) || right < left && abbreviates(second, first)) continue;
           } else if (abbreviates(first, second) || abbreviates(second, first) || !similar(first, second)) continue;
-          if (pairs.length === maxPairs) return { pairs, next: [phase, left, right] };
+          if (pairs.length === pairLimit) return { pairs, next: [phase, left, right] };
           pairs.push(right < left ? [second.game, first.game] : [first.game, second.game]);
         }
       }

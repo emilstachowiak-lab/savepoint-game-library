@@ -155,29 +155,67 @@ try {
       save.run('game-' + index, 'Synthetic unrelated ' + index, '', 'b'.repeat(64));
     }
     const left = game('same-1', 'Synthetic Twin'), right = game('same-2', 'Synthetic Twin');
+    const ambiguous = game('related', 'Synthetic Twin 2');
     const cover = 'https://example.test/' + 'x'.repeat(2048);
-    for (const record of [left, right]) save.run(record.id, record.title, cover, record.revision);
+    for (const record of [left, right, ambiguous]) save.run(record.id, record.title, cover, record.revision);
     let modelCalls = 0;
     globalThis.fetch = async (_value, options) => {
       modelCalls++;
       const batch = JSON.parse(JSON.parse(options.body).contents[0].parts[0].text);
-      assert.deepEqual(batch, [{ index: 0, left: { title: left.title, platform: 'PC' },
-        right: { title: right.title, platform: 'PC' } }]);
-      return modelResponse({ decisions: [{ index: 0, duplicate: true }] });
+      assert.deepEqual(batch, [{ index: 1, left: { title: left.title, platform: 'PC' },
+        right: { title: ambiguous.title, platform: 'PC' } }]);
+      return modelResponse({ decisions: [{ index: 1, duplicate: false }] });
     };
-    const session = { token: 'a'.repeat(64) };
+    const sessionValue = 'c'.repeat(64);
+    const session = { token: await sha256(sessionValue) };
+    sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)')
+      .run(session.token, now(), now());
+    const request = new Request('https://example.test/api/games.php', {
+      headers: { Cookie: `savepoint_cf_session_v1=${sessionValue}` },
+    });
     const proposed = [[ref(left), ref(right)]];
-    const result = await scanDuplicates(db, env, session, { pairs: proposed });
+    const withoutGemini = { ...env, AI_ENABLED: 'false' };
+    const result = await aiAction(db, withoutGemini, request, session, 'ai-duplicates-scan', { pairs: proposed });
     assert.equal(result.pairs[0].recommendation, 'delete');
     assert.equal(result.pairs[0].coversMatch, true);
     assert.equal(result.pairs[0].left.hasCover, true);
     assert(!Object.hasOwn(result.pairs[0].left, 'coverUrl'));
     assert.match(result.pairs[0].ticket, /^[\w-]+\.[\w-]+$/);
+    assert.equal(modelCalls, 0, 'Exact pairs can be accepted without Gemini');
+    await assert.rejects(aiAction(db, withoutGemini, new Request(request.url), session, 'ai-duplicates-scan', { pairs: proposed }),
+      { status: 401, id: 'ai_session_expired' });
+    const mixed = { pairs: [...proposed, [ref(left), ref(ambiguous)]] };
+    await assert.rejects(aiAction(db, withoutGemini, request, session, 'ai-duplicates-scan', mixed),
+      { status: 503, id: 'ai_duplicates_not_configured' });
+    const mixedResult = await scanDuplicates(db, env, session, mixed);
+    assert.deepEqual(mixedResult.pairs.map(pair => pair.right.id), [right.id]);
     sqlite.prepare('UPDATE games SET revision = ? WHERE id = ?').run('c'.repeat(64), right.id);
     await assert.rejects(scanDuplicates(db, env, session, { pairs: proposed }), { status: 409 });
     await assert.rejects(scanDuplicates(db, env, session, { pairs: Array.from({ length: 33 }, () => proposed[0]) }), { status: 422 });
     assert.equal(modelCalls, 1);
-    console.log('PASS: a large collection is verified in bounded batches with authoritative revisions and no cover URLs');
+    console.log('PASS: bounded duplicate scans verify exact pairs without Gemini and send only ambiguous pairs to the model');
+  }
+  {
+    const { db, sqlite } = d1Fixture();
+    const save = sqlite.prepare(`INSERT INTO games (id,title,platform,edition,status,created_at)
+      VALUES (?, 'Synthetic exact title', 'PC', 'Cyfrowe', 'Do ogrania', 1)`);
+    for (let index = 0; index < 9; index++) save.run('exact-' + index);
+    globalThis.fetch = async () => assert.fail('Exact legacy pages must not contact a model');
+    const session = { token: 'd'.repeat(64) };
+    const first = await scanDuplicates(db, {}, session, {});
+    assert.equal(first.pairs.length, 32);
+    assert.equal(first.limited, true);
+    const second = await scanDuplicates(db, {}, session, { cursor: first.cursor });
+    assert.equal(second.pairs.length, 4);
+    if (second.cursor) {
+      const last = await scanDuplicates(db, {}, session, { cursor: second.cursor });
+      assert.deepEqual(last.pairs, []);
+      assert.equal(last.cursor, null);
+    }
+    const ids = [...first.pairs, ...second.pairs].map(pair => [pair.left.id, pair.right.id].sort().join(':'));
+    assert.equal(new Set(ids).size, 36);
+    sqlite.close();
+    console.log('PASS: the legacy scanner finds exact records without Gemini and continues via a signed cursor');
   }
 } finally {
   globalThis.fetch = fetchOriginal;
