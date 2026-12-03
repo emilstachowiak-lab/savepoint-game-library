@@ -12,6 +12,7 @@ const knownHosts = [
 const temporaryRetrySeconds = 30;
 const permanentRetrySeconds = 21600;
 const workerClientIp = '2a06:98c0:3600::103';
+const coverUserAgent = 'SavepointCoverBot/1.0 (+https://github.com/emilstachowiak-lab/savepoint-game-library)';
 export const coverKey = async url => `covers/${await sha256(url)}.img`;
 const verified = item => item && item.size > 0 && item.size <= MAX_COVER_BYTES
   && (item.customMetadata?.savepointValidation === COVER_VALIDATION_VERSION
@@ -66,6 +67,8 @@ async function download({ url, local, allowed }) {
       credentials: 'omit',
       headers: {
         Accept: 'image/avif,image/webp,image/png,image/jpeg,image/gif',
+        // Intentional client identification for sources such as Wikimedia.
+        'User-Agent': coverUserAgent,
         // Cloudflare can populate the client-address headers on subrequests.
         // Use the documented Worker address instead of the visitor's address.
         'CF-Connecting-IP': workerClientIp,
