@@ -87,6 +87,7 @@ globalThis.fetch = async (input, options) => {
   const headers = new Headers(options.headers);
   assert.equal(options.credentials, 'omit');
   assert.equal(options.redirect, 'manual');
+  assert.equal(headers.get('User-Agent'), 'SavepointCoverBot/1.0 (+https://github.com/emilstachowiak-lab/savepoint-game-library)');
   assert.equal(headers.get('CF-Connecting-IP'), '2a06:98c0:3600::103');
   assert.equal(headers.get('X-Real-IP'), '2a06:98c0:3600::103');
   assert.equal(headers.get('Referer'), null);
