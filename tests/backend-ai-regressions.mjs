@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { aiAction } from '../backend/ai.mjs';
-import { scanDuplicates } from '../backend/ai-duplicates.mjs';
+import { applyDuplicate, dismissDuplicate, scanDuplicates } from '../backend/ai-duplicates.mjs';
+import { undoMutation } from '../backend/collection-undo.mjs';
 import { suggestCovers } from '../backend/catalogues.mjs';
 import { now, sha256 } from '../backend/http.mjs';
 import { claimPhoto, uploadAppend, uploadStart } from '../backend/uploads.mjs';
@@ -216,6 +217,65 @@ try {
     assert.equal(new Set(ids).size, 36);
     sqlite.close();
     console.log('PASS: the legacy scanner finds exact records without Gemini and continues via a signed cursor');
+  }
+  {
+    const { db, sqlite } = d1Fixture();
+    const session = { token: 'fixture-review-session' };
+    sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)')
+      .run(session.token, now(), now());
+    const preferred = game('Zulu', 'Ryse: Son of Rome');
+    let other = game('alpha', 'Ryse Son of Rome');
+    const firstCover = 'https://covers.example.test/first.jpg';
+    const secondCover = 'https://covers.example.test/second.jpg';
+    const insert = sqlite.prepare(`INSERT INTO games(id,title,platform,edition,cover_url,status,created_at,revision)
+      VALUES (?, ?, ?, ?, ?, 'Do ogrania', 1, ?)`);
+    insert.run(preferred.id, preferred.title, 'PC', 'Fizyczne', firstCover, preferred.revision);
+    insert.run(other.id, other.title, 'Xbox One', 'Cyfrowe', secondCover, other.revision);
+    let modelCalls = 0;
+    globalThis.fetch = async () => {
+      modelCalls++;
+      return modelResponse({ decisions: [{ index: 0, duplicate: true }] });
+    };
+    const scanPair = (model = env, games = [other, preferred]) => scanDuplicates(db, model, session, { pairs: [games.map(ref)] });
+    const [review] = (await scanPair()).pairs;
+    const apply = body => applyDuplicate(db, session, {
+      mode: 'merge', keepId: preferred.id, confirmed: true, delta: true, ticket: review.ticket, ...body,
+    });
+    await assert.rejects(apply({ coverId: 'unrelated' }), { status: 422, id: 'ai_duplicates_invalid' });
+    await assert.rejects(apply({ coverUrl: firstCover }), { status: 422, id: 'ai_duplicates_invalid' });
+    await assert.rejects(apply({ mode: 'delete', coverId: other.id }), { status: 422, id: 'ai_duplicates_invalid' });
+    await assert.rejects(dismissDuplicate(db, session, { ticket: 'invalid' }), { status: 422, id: 'ai_duplicates_invalid' });
+    assert.deepEqual(await dismissDuplicate(db, session, { ticket: review.ticket }), { dismissed: true });
+    assert.deepEqual(await dismissDuplicate(db, session, { ticket: review.ticket }), { dismissed: true });
+    assert.equal(sqlite.prepare('SELECT count(*) AS count FROM games').get().count, 2);
+    assert.deepEqual((await scanPair({}, [preferred, other])).pairs, [], 'Dismissed pairs skip the model in either order');
+    await assert.rejects(apply({}), { status: 409, id: 'ai_duplicates_stale' });
+    assert.equal(modelCalls, 1);
+    other = { ...other, revision: 'c'.repeat(64) };
+    sqlite.prepare('UPDATE games SET revision = ? WHERE id = ?').run(other.revision, other.id);
+    assert.equal(sqlite.prepare('SELECT count(*) AS count FROM dismissed_duplicates').get().count, 0);
+    await assert.rejects(dismissDuplicate(db, session, { ticket: review.ticket }), { status: 409, id: 'ai_duplicates_stale' });
+    const [newReview] = (await scanPair()).pairs;
+    assert.equal(modelCalls, 2, 'An edited record is eligible for a review again');
+    const merged = await apply({ ticket: newReview.ticket, coverId: other.id });
+    assert.equal(merged.game.id, preferred.id);
+    assert.equal(merged.game.title, preferred.title);
+    assert.equal(merged.game.edition, 'Fizyczne i cyfrowe');
+    assert.equal(merged.game.coverUrl, secondCover);
+    assert.notEqual(merged.game.revision, preferred.revision);
+    assert.equal(merged.deletedId, other.id);
+    const restored = await undoMutation(db, session, merged.undo.token);
+    assert.deepEqual(restored.map(row => [row.id, row.cover_url]), [[other.id, secondCover], [preferred.id, firstCover]]);
+    const sameDetails = { id: other.id, revision: 'd'.repeat(64) };
+    sqlite.prepare("UPDATE games SET title = ?, platform = 'PC', edition = 'Fizyczne', revision = ? WHERE id = ?")
+      .run(preferred.title, sameDetails.revision, sameDetails.id);
+    const [defaultReview] = (await scanPair({}, [restored[1], sameDetails])).pairs;
+    const defaultMerged = await apply({ ticket: defaultReview.ticket });
+    assert.equal(defaultMerged.game.coverUrl, firstCover);
+    assert.equal(defaultMerged.game.revision, restored[1].revision, 'Keeping all existing values leaves the survivor revision unchanged');
+    assert.equal((await undoMutation(db, session, defaultMerged.undo.token)).length, 1, 'Only the removed entry needs restoring');
+    sqlite.close();
+    console.log('PASS: signed dismissals skip the model until revision changes, and merge can take either cover and undo both records');
   }
 } finally {
   globalThis.fetch = fetchOriginal;

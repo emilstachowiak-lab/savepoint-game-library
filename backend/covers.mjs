@@ -1,4 +1,5 @@
-import { ApiError, encoder, fail, isGameId, isRevision, now, randomId, readBounded, rows, securityHeaders, sha256, sql } from './http.mjs';
+import { coverKey } from './cover-key.mjs';
+import { ApiError, encoder, fail, isGameId, isRevision, now, randomId, readBounded, rows, securityHeaders, sql } from './http.mjs';
 import { findGame, publicGame } from './collection.mjs';
 import { COVER_VALIDATION_VERSION, IMPORTED_COVER_DISPOSITION, MAX_COVER_BYTES, validatedCoverInfo } from './images.mjs';
 
@@ -13,7 +14,7 @@ const temporaryRetrySeconds = 30;
 const permanentRetrySeconds = 21600;
 const workerClientIp = '2a06:98c0:3600::103';
 const coverUserAgent = 'SavepointCoverBot/1.0 (+https://github.com/emilstachowiak-lab/savepoint-game-library)';
-export const coverKey = async url => `covers/${await sha256(url)}.img`;
+export { coverKey };
 const verified = item => item && item.size > 0 && item.size <= MAX_COVER_BYTES
   && (item.customMetadata?.savepointValidation === COVER_VALIDATION_VERSION
     || item.httpMetadata?.contentDisposition === IMPORTED_COVER_DISPOSITION)
@@ -232,7 +233,9 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '') {
   const result = await db.batch([
     sql(db, 'DELETE FROM cover_claims WHERE expires <= ?', time),
     sql(db, "SELECT token, expires FROM cover_claims WHERE key = ? AND token IN ('temporary', 'unavailable')", key),
-    sql(db, "INSERT INTO cover_claims(key, token, expires) VALUES ('active', ?, ?) ON CONFLICT(key) DO NOTHING", token, time + 60),
+    sql(db, `INSERT INTO cover_claims(key, token, expires)
+      SELECT 'active', ?, ? WHERE EXISTS (SELECT 1 FROM games WHERE cover_url = ? AND cover_url <> '')
+      ON CONFLICT(key) DO NOTHING`, token, time + 60, url),
   ]);
   const locked = Boolean(result[2].meta.changes);
   try {

@@ -12,5 +12,12 @@
       "database_id": "00000000-0000-0000-0000-000000000000"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "COVERS",
+      // Set the same private bucket name as the Pages production binding.
+      "bucket_name": "savepoint-covers"
+    }
+  ],
   "triggers": { "crons": ["*/15 * * * *"] }
 }

@@ -114,7 +114,8 @@ async function main(){
   test.context.openModal();assert.equal(isVisible(button),true);
   test.fire(button,'click');assert.match(status.textContent,/Wpisz tytuł/);
   assert.equal(test.document.activeElement,test.nodes.title);
-  titleInput(test,'  '+game.title+'  ');test.fire(button,'click');assert.match(status.textContent,/Wybierz/);
+  const newTitle=game.title+' sequel';
+  titleInput(test,'  '+newTitle+'  ');test.fire(button,'click');assert.match(status.textContent,/Wybierz/);
   assert.equal(test.document.activeElement.name,'platform');assert.equal(isVisible(test.document.activeElement),true);
   assert.equal(test.requests.length,0,'Title and at least one platform are required before lookup');
   pick(test,'Xbox 360');pick(test,'PlayStation 5');test.fire(button,'click');test.fire(button,'click');
@@ -122,7 +123,7 @@ async function main(){
   assert.equal(test.requests.length,1,'One pending lookup suppresses repeated clicks');
   const search=test.requests[0];
   assert.equal(search.options.method,'POST');assert.equal(search.options.credentials,'same-origin');assert(search.options.signal);
-  assert.deepEqual(JSON.parse(search.options.body),{action:'ai-cover-search',title:game.title,platforms:['Xbox 360','PlayStation 5']});
+  assert.deepEqual(JSON.parse(search.options.body),{action:'ai-cover-search',title:newTitle,platforms:['Xbox 360','PlayStation 5']});
   test.respond(0,200,{ok:true,coverUrl:foundCover,coverSource:'igdb'});await flush();
   assert.equal(button.disabled,false);assert.match(status.textContent,/Znaleziono okładkę/);
   assert.equal(test.nodes.coverUrl.value,foundCover);load(await previewImage(test,foundCover,1));
@@ -133,6 +134,92 @@ async function main(){
   test.respond(2,200,{ok:true,games:[body.game]});await save;
   assertPrivatePreviewCleared(test);assert.equal(status.textContent,'');assert.equal(isVisible(button),false);
   console.log('PASS: manually adding a game supports authenticated, editable AI cover lookup with a preview and an explicit save');
+ }
+ {
+  const test=harness();test.seed([game]);
+  test.context.duplicateFixture=(await import('../public/duplicate-candidates.mjs')).exactDuplicateKey;
+  vm.runInContext('manualDuplicateMatcher=duplicateFixture',test.context);
+  test.context.openModal();titleInput(test,'  SYNTHETIC   GAME  ');
+  pick(test,'Xbox 360');assert.equal(test.nodes.manualDuplicateWarning.hidden,true);
+  pick(test,'PlayStation 5');assert.equal(test.nodes.manualDuplicateWarning.hidden,false);
+  assert.match(test.nodes.manualDuplicateText.textContent,/Synthetic game/);
+  await test.nodes.gameForm.onsubmit({preventDefault(){}});
+  assert.equal(test.requests.length,0,'The ordinary submit must wait for an explicit add anyway');
+  assert.equal(test.document.activeElement,test.nodes.manualDuplicateProceed);
+  let pending;
+  test.nodes.gameForm.requestSubmit=()=>{pending=test.nodes.gameForm.onsubmit({preventDefault(){}});};
+  test.fire(test.nodes.manualDuplicateProceed,'click');
+  const create=JSON.parse(test.requests[0].options.body);
+  assert.equal(create.mode,'create');assert.equal(create.game.title,'SYNTHETIC   GAME');
+  test.respond(0,200,{ok:true,game:create.game});await pending;
+  assert.equal(test.nodes.manualDuplicateWarning.hidden,true);
+  test.seed([game]);test.context.openModal();titleInput(test,game.title);
+  pick(test,'Xbox 360');pick(test,'PlayStation 5');
+  test.context.confirm=()=>true;
+  test.fire(test.nodes.manualDuplicateOpen,'click');
+  assert.equal(test.nodes.gameId.value,game.id);assert.equal(test.nodes.manualDuplicateWarning.hidden,true);
+  pending=test.nodes.gameForm.onsubmit({preventDefault(){}});
+  assert.equal(JSON.parse(test.requests[1].options.body).mode,'edit');
+  test.respond(1,200,{ok:true,game});await pending;
+  console.log('PASS: exact title and platform warning offers the existing entry and requires explicit confirmation for another copy');
+ }
+ {
+  const test=harness();
+  const first={...game,id:'bulk-first',revision:'a'.repeat(64),title:'Bulk first',platform:'PC'};
+  const second={...first,id:'bulk-second',revision:'b'.repeat(64),title:'Bulk second'};
+  const other={...first,id:'bulk-other',revision:'c'.repeat(64),title:'Different game'};
+  test.seed([first,second,other]);test.context.render();
+  const {bulkToggle,bulkStatus,bulkEdition,bulkPlatformMode,bulkPlatforms,bulkEditor,bulkPreview,bulkConfirm}=test.nodes;
+  test.fire(bulkToggle,'click');assert.equal(bulkEditor.hidden,false);
+  test.nodes.search.value='Bulk ';test.fire(test.nodes.search,'input');
+  test.fire(test.nodes.bulkSelectFiltered,'click');
+  test.nodes.search.value='';test.fire(test.nodes.search,'input');
+  const choices=test.queryAll('#grid input[data-bulk-game]');
+  assert.deepEqual(choices.filter(input=>input.checked).map(input=>input.dataset.bulkGame),[first.id,second.id]);
+  choices[1].checked=false;test.fire(choices[1],'change');
+  bulkStatus.value='Ograna';bulkEdition.value='Cyfrowe';bulkPlatformMode.value='add';test.fire(bulkPlatformMode,'change');
+  assert.equal(bulkPlatforms.disabled,false);
+  bulkPlatforms.value='PC, Xbox 360';test.fire(bulkPlatforms,'input');
+  test.fire(test.nodes.bulkEditForm,'submit');assert.equal(test.requests.length,0);
+  assert.match(bulkPreview.textContent,/1 z 1.*Status.*Wydanie.*Dodaj platformy/);
+  assert.equal(bulkConfirm.hidden,false);
+  test.fire(bulkConfirm,'click');await flush();
+  assert.deepEqual(JSON.parse(test.requests[0].options.body),{action:'collection-bulk-edit',games:[[first.id,first.revision]],
+   confirmed:true,delta:true,status:'Ograna',edition:'Cyfrowe',platform:{mode:'add',value:'PC, Xbox 360'}});
+  const updated={id:first.id,revision:'d'.repeat(64),status:'Ograna',edition:'Cyfrowe',platform:'PC, Xbox 360'};
+  test.respond(0,200,{ok:true,updatedGames:[updated]});await flush();
+  assert.equal(bulkEditor.hidden,true);
+  const stored=vm.runInContext('games',test.context);
+  assert.equal(stored[0].title,first.title);assert.equal(stored[0].status,'Ograna');assert.equal(stored[1].status,second.status);
+  assert.equal(test.queryAll('#grid input[data-bulk-game]').some(input=>!input.parentElement.hidden),false);
+  test.seed(Array.from({length:101},(_,index)=>({...first,id:`bulk-limit-${index}`})));test.context.render();
+  test.fire(bulkToggle,'click');test.fire(test.nodes.bulkSelectFiltered,'click');
+  assert.match(bulkPreview.textContent,/100/);assert.match(test.nodes.bulkSelectionCount.textContent,/Zaznaczono 0/);
+  assert.equal(test.requests.length,1);
+  console.log('PASS: bulk edits preserve filtered and individual selection, require preview and confirmation, and enforce the cap');
+ }
+ {
+  const clock={wall:1_800_000_000_000,mono:0};
+  const test=harness({clock});const deleted={...game,revision:'e'.repeat(64)};
+  test.seed([deleted]);test.context.render();
+  const pending=test.context.window.deleteGame(deleted.id);
+  test.fire(test.nodes.deleteConfirmButton,'click');await flush();
+  const grant={token:'f'.repeat(48),expiresAt:test.metadata().serverNow+30};
+  test.respond(0,200,{ok:true,deletedId:deleted.id,undo:grant});await pending;
+  assert.equal(test.nodes.collectionUndo.hidden,false);
+  const button=test.nodes.collectionUndoButton;
+  test.fire(button,'click');test.fire(button,'click');await flush();
+  assert.equal(test.requests.length,2);
+  assert.deepEqual(JSON.parse(test.requests[1].options.body),{action:'collection-undo',token:grant.token,delta:true});
+  test.respond(1,200,{ok:true,restoredGames:[deleted]});await flush();
+  assert.equal(test.nodes.collectionUndo.hidden,true);
+  assert.match(test.nodes.grid.textContent,/Synthetic game/);
+  const second=test.context.window.deleteGame(deleted.id);
+  test.fire(test.nodes.deleteConfirmButton,'click');await flush();
+  test.respond(2,200,{ok:true,deletedId:deleted.id,undo:grant});await second;
+  test.runTimers(30000);
+  test.fire(button,'click');assert.equal(test.requests.length,3);assert.equal(test.nodes.collectionUndo.hidden,true);
+  console.log('PASS: confirmed deletion offers a single short-lived, authenticated undo and restores the returned record');
  }
  {
   const originalCover = 'https://images.example.invalid/existing-cover.jpg';
@@ -358,13 +445,18 @@ async function main(){
   const test=harness();test.seed([{...game,revision:'b'.repeat(64)}]);test.context.render();
   const pending=test.context.window.deleteGame(game.id);
   test.nodes.deleteConfirmButton.onclick();await flush();
+  const deletion=JSON.parse(test.requests[0].options.body);
   test.requests[0].reject(vm.runInContext('new TypeError("Synthetic lost delete response")',test.context));
   await flush();
   assert.equal(test.requests[1].options.method,'GET');
-  test.respond(1,200,{ok:true,games:[]});await pending;
+  test.respond(1,200,{ok:true,games:[]});await flush();
   assert.equal(test.nodes.grid.querySelectorAll('.game-card').length,0);
-  assert.equal(test.requests.length,2,'Reconciliation must not replay the deletion');
-  console.log('PASS: a lost delete response removes the stale card after a confirmed refresh');
+  assert.equal(test.requests.length,3,'One bounded replay can recover the original undo receipt');
+  assert.deepEqual(JSON.parse(test.requests[2].options.body),deletion,'Recovery must use the exact same ID and revision');
+  test.respond(2,200,{ok:true,deletedId:game.id,undo:{token:'f'.repeat(48),expiresAt:test.metadata().serverNow+30}});
+  await pending;
+  assert.equal(test.nodes.collectionUndo.hidden,false);
+  console.log('PASS: a lost delete response refreshes the collection and recovers the original undo receipt');
  }
  {
   const previous={...game,revision:'a'.repeat(64),edition:'Imported custom edition',status:'Imported custom status'};

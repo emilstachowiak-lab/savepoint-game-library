@@ -13,7 +13,8 @@ const uploadActionsByFormat = new Map([
 ]);
 const coverActions = new Set(['backup-cover', 'backup-cover-status']);
 const collectionActions = new Set(['save', 'delete', 'migrate', 'replace', 'collection-upload-start',
-  'collection-upload-chunk', 'collection-upload-group', 'collection-upload-cancel', 'collection-upload-finish', 'collection-upload-commit']);
+  'collection-upload-chunk', 'collection-upload-group', 'collection-upload-cancel', 'collection-upload-finish', 'collection-upload-commit',
+  'collection-bulk-edit', 'collection-undo']);
 
 async function postBody(request) {
   if ((request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
@@ -31,6 +32,9 @@ async function postBody(request) {
 function protectedError(request, action, error) {
   const ai = aiActions.has(action);
   if (failedCheck(error)) error = new ApiError(401, ai ? 'ai_session_expired' : 'authentication_required', { authRequired: true });
+  if (!(error instanceof ApiError) && String(error?.message).includes('savepoint_cover_gc_in_progress')) {
+    error = new ApiError(503, 'collection_cover_cleanup_busy', {}, 15);
+  }
   if (!(error instanceof ApiError)) {
     const databaseError = /\bD1_(?:ERROR|EXEC_ERROR|COLUMN_NOTFOUND)\b/i.test(String(error?.message));
     const operation = /^[a-z0-9-]{1,48}$/.test(action) ? action : request.method.toLowerCase();
@@ -99,7 +103,7 @@ export async function onRequest(context) {
     }
     const ai = aiActions.has(action);
     const touch = method === 'GET' ? !cover && !passive && !after
-      : collectionActions.has(action) || ['ai-add', 'ai-duplicates-apply'].includes(action);
+      : collectionActions.has(action) || ['ai-add', 'ai-duplicates-apply', 'ai-duplicates-dismiss'].includes(action);
     const session = await getSession(db, request, { env, touch, passive });
     if (action === 'login') {
       const result = await login({ db, request, url, env, context, body, listGames: snapshot, previous: session });

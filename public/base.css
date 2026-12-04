@@ -572,6 +572,90 @@ button:disabled {
   text-transform: lowercase;
 }
 
+.collection-results-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 10px;
+}
+
+.collection-results-heading .count {
+  order: 1;
+  margin: 0 1px 0 auto;
+}
+
+.bulk-editor, .manual-duplicate-warning, .collection-undo {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.bulk-editor { margin-bottom: 10px; }
+
+.bulk-selection-tools, .bulk-confirmation, .bulk-current-game,
+.manual-duplicate-warning > div, .collection-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px;
+  min-width: 0;
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bulk-fields .field { min-width: 0; }
+.bulk-fields .field > :is(input, select) { width: 100%; }
+.bulk-current-game { margin-top: 8px; overflow-wrap: anywhere; }
+.bulk-current-game input, .bulk-card-select input { accent-color: var(--lime); }
+.bulk-confirmation #bulkPreview { overflow-wrap: anywhere; }
+
+.bulk-card-select {
+  position: absolute;
+  z-index: 3;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.bulk-card-select input { margin: 0; }
+.manual-duplicate-warning p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.duplicates-undo { margin-block: 0 8px; }
+
+.collection-undo {
+  position: fixed;
+  z-index: 41;
+  bottom: 18px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
+  box-shadow: 0 4px 14px #0004;
+}
+
+:is(.bulk-editor, .bulk-current-game, .bulk-card-select, .collection-undo)[hidden],
+body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
+  display: none;
+}
+
 /* Keep covers fully visible, with a text fallback in the same media area.
    Flexible card bodies push the status and action buttons to the bottom. */
 .game-grid {

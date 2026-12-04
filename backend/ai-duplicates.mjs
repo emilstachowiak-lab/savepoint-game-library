@@ -1,6 +1,7 @@
-import { check, encoder, fail, failedCheck, isGameId, isRevision, now, rows, sha256, sql } from './http.mjs';
+import { check, encoder, fail, failedCheck, isGameId, isRevision, now, randomId, rows, sha256, sql } from './http.mjs';
 import { sessionGuard } from './auth.mjs';
 import { findGame, listGames, normalizePlatform, publicGame } from './collection.mjs';
+import { makeUndo } from './collection-undo.mjs';
 import { createCandidateScan, exactDuplicateKey } from '../public/duplicate-candidates.mjs';
 import { chooseDuplicates, enabled } from './gemini.mjs';
 
@@ -40,6 +41,10 @@ const maxPairs = 32;
 const fields = ['id', 'title', 'platform', 'edition', 'status', 'created_at', 'revision'];
 const selectPairFields = ['a', 'b'].flatMap(side => fields.map(field => `${side}.${field} AS ${side}_${field}`)).join(', ');
 const reference = game => [game.id, game.revision];
+const currentPair = `EXISTS(SELECT 1 FROM games WHERE id = ? COLLATE BINARY AND revision = ?)
+  AND EXISTS(SELECT 1 FROM games WHERE id = ? COLLATE BINARY AND revision = ?)`;
+const dismissedPair = `EXISTS(SELECT 1 FROM dismissed_duplicates
+  WHERE left_id = ? AND left_revision = ? AND right_id = ? AND right_revision = ?)`;
 
 function pairGame(row, side, legacy) {
   const game = Object.fromEntries(fields.map(field => [field === 'created_at' ? 'createdAt' : field, row[side + '_' + field]]));
@@ -64,7 +69,11 @@ async function matchPairs(db, proposed, legacy) {
   // Join one small list of references in D1. Check revisions and compare
   // covers there, without loading the entire collection or its cover URLs.
   const matches = await rows(sql(db, `SELECT ${selectPairFields},
-    a.cover_url <> '' AS a_has_cover, b.cover_url <> '' AS b_has_cover, a.cover_url = b.cover_url AS covers_match
+    a.cover_url <> '' AS a_has_cover, b.cover_url <> '' AS b_has_cover, a.cover_url = b.cover_url AS covers_match,
+    EXISTS(SELECT 1 FROM dismissed_duplicates d
+      WHERE d.left_id = min(a.id COLLATE BINARY, b.id) AND d.right_id = max(a.id COLLATE BINARY, b.id)
+        AND d.left_revision = CASE WHEN a.id COLLATE BINARY < b.id THEN a.revision ELSE b.revision END
+        AND d.right_revision = CASE WHEN a.id COLLATE BINARY < b.id THEN b.revision ELSE a.revision END) AS dismissed
     ${legacy ? ', a.cover_url AS a_cover_url, b.cover_url AS b_cover_url' : ''}
     FROM json_each(?) pair
     JOIN games a ON a.id = json_extract(pair.value, '$[0][0]') AND a.id COLLATE BINARY = json_extract(pair.value, '$[0][0]')
@@ -73,7 +82,7 @@ async function matchPairs(db, proposed, legacy) {
       AND b.revision = json_extract(pair.value, '$[1][1]')
     ORDER BY pair.key`, JSON.stringify(proposed)));
   if (matches.length !== proposed.length) fail(409, 'ai_duplicates_scan_changed');
-  return matches.map(row => ({ left: pairGame(row, 'a', legacy), right: pairGame(row, 'b', legacy),
+  return matches.filter(row => row.dismissed !== 1).map(row => ({ left: pairGame(row, 'a', legacy), right: pairGame(row, 'b', legacy),
     coversMatch: row.covers_match === 1 }));
 }
 
@@ -125,41 +134,19 @@ export async function scanDuplicates(db, env, session, body) {
   return { pairs: review.filter(Boolean), limited: cursor !== null, cursor };
 }
 
-export async function applyDuplicate(db, session, body) {
-  const { keepId, mode } = body;
-  if (body.confirmed !== true || !isGameId(keepId) || !['merge', 'delete'].includes(mode)) invalid();
-  const ticket = await verify(await secret(session), body.ticket);
+async function reviewedPair(session, value) {
+  const ticket = await verify(await secret(session), value);
   if (!Array.isArray(ticket) || ticket.length !== 4 || ticket[0] !== 'review') invalid();
   if (ticket[1] <= now()) stale();
   const contenders = ticket.slice(2);
-  if (!contenders.every(pair => Array.isArray(pair) && isGameId(pair[0]) && isRevision(pair[1]))) invalid();
-  const keep = contenders.find(([id]) => id === keepId);
-  const remove = contenders.find(([id]) => id !== keepId);
-  if (!keep || !remove) invalid();
-  const [chosen, other] = await Promise.all([findGame(db, keepId), findGame(db, remove[0])]);
-  if (!chosen || !other || chosen.revision !== keep[1] || other.revision !== remove[1]) stale();
-  const commands = [
-    sessionGuard(db, session),
-    check(db, 'EXISTS(SELECT 1 FROM games WHERE id = ? AND revision = ?) AND EXISTS(SELECT 1 FROM games WHERE id = ? AND revision = ?)',
-      ...keep, ...remove),
-  ];
-  if (mode === 'merge') {
-    let platform;
-    try {
-      platform = normalizePlatform([...new Set([...platformList(chosen), ...platformList(other)])].join(','));
-    } catch { fail(422, 'ai_duplicates_merge_too_large'); }
-    const edition = chosen.edition !== other.edition && editions.includes(chosen.edition) && editions.includes(other.edition)
-      ? editions[2] : chosen.edition;
-    if (platform !== chosen.platform || edition !== chosen.edition) {
-      commands.push(sql(db, 'UPDATE games SET platform = ?, edition = ?, revision = lower(hex(randomblob(32))) WHERE id = ?',
-        platform, edition, keepId));
-    }
-  }
-  commands.push(sql(db, 'DELETE FROM games WHERE id = ?', remove[0]), sql(db, 'SELECT * FROM games WHERE id = ?', keepId));
+  if (!contenders.every(pair => Array.isArray(pair) && pair.length === 2 && isGameId(pair[0]) && isRevision(pair[1]))
+    || contenders[0][0].toLowerCase() === contenders[1][0].toLowerCase()) invalid();
+  return contenders.sort((a, b) => a[0] < b[0] ? -1 : 1);
+}
+
+async function writeReviewedPair(db, session, statements) {
   try {
-    const result = await db.batch(commands);
-    return body.delta === true ? { game: publicGame(result.at(-1).results[0]), deletedId: remove[0] }
-      : { games: await listGames(db) };
+    return await db.batch(statements);
   } catch (error) {
     if (failedCheck(error)) {
       await sessionGuard(db, session).run();
@@ -167,4 +154,61 @@ export async function applyDuplicate(db, session, body) {
     }
     throw error;
   }
+}
+
+export async function dismissDuplicate(db, session, body) {
+  const pair = (await reviewedPair(session, body.ticket)).flat();
+  await writeReviewedPair(db, session, [
+    sessionGuard(db, session),
+    check(db, currentPair, ...pair),
+    sql(db, `INSERT INTO dismissed_duplicates(left_id, left_revision, right_id, right_revision) VALUES (?,?,?,?)
+      ON CONFLICT(left_id, right_id) DO UPDATE SET left_revision = excluded.left_revision, right_revision = excluded.right_revision
+      WHERE dismissed_duplicates.left_revision <> excluded.left_revision
+         OR dismissed_duplicates.right_revision <> excluded.right_revision`, ...pair),
+  ]);
+  return { dismissed: true };
+}
+
+export async function applyDuplicate(db, session, body) {
+  const { keepId, mode } = body;
+  const coverId = Object.hasOwn(body, 'coverId') ? body.coverId : keepId;
+  if (body.confirmed !== true || !isGameId(keepId) || !['merge', 'delete'].includes(mode)
+    || !isGameId(coverId) || mode === 'delete' && Object.hasOwn(body, 'coverId')
+    || Object.hasOwn(body, 'coverUrl')) invalid();
+  const contenders = await reviewedPair(session, body.ticket);
+  const keep = contenders.find(([id]) => id === keepId);
+  const remove = contenders.find(([id]) => id !== keepId);
+  if (!keep || !remove || coverId !== keep[0] && coverId !== remove[0]) invalid();
+  const [chosen, other] = await Promise.all([findGame(db, keepId), findGame(db, remove[0])]);
+  if (!chosen || !other || chosen.revision !== keep[1] || other.revision !== remove[1]) stale();
+  const pair = contenders.flat();
+  const commands = [
+    sessionGuard(db, session),
+    check(db, `${currentPair} AND NOT ${dismissedPair}`, ...pair, ...pair),
+  ];
+  let update = null;
+  let revision = null;
+  if (mode === 'merge') {
+    let platform;
+    try {
+      platform = normalizePlatform([...new Set([...platformList(chosen), ...platformList(other)])].join(','));
+    } catch { fail(422, 'ai_duplicates_merge_too_large'); }
+    const edition = chosen.edition !== other.edition && editions.includes(chosen.edition) && editions.includes(other.edition)
+      ? editions[2] : chosen.edition;
+    const coverUrl = coverId === keepId ? chosen.cover_url : other.cover_url;
+    if (platform !== chosen.platform || edition !== chosen.edition || coverUrl !== chosen.cover_url) {
+      revision = randomId(32);
+      update = sql(db, 'UPDATE games SET platform = ?, edition = ?, cover_url = ?, revision = ? WHERE id = ?',
+        platform, edition, coverUrl, revision, keepId);
+    }
+  }
+  const { undo, statement } = makeUndo(db, session, {
+    removed: other, survivor: update ? chosen : null, expectedRevision: revision,
+  });
+  commands.push(statement);
+  if (update) commands.push(update);
+  commands.push(sql(db, 'DELETE FROM games WHERE id = ?', remove[0]), sql(db, 'SELECT * FROM games WHERE id = ?', keepId));
+  const result = await writeReviewedPair(db, session, commands);
+  return body.delta === true ? { game: publicGame(result.at(-1).results[0]), deletedId: remove[0], undo }
+    : { games: await listGames(db), undo };
 }

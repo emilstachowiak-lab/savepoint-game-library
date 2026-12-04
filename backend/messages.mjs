@@ -1,15 +1,31 @@
 export const messages = {
+  "collection_bulk_invalid": {
+    "pl": "Wybierz od 1 do 100 różnych gier i potwierdź poprawne zmiany.",
+    "en": "Select 1 to 100 different games and confirm valid changes."
+  },
+  "collection_undo_invalid": {
+    "pl": "Nie można odczytać potwierdzenia cofnięcia.",
+    "en": "The undo confirmation could not be read."
+  },
+  "collection_undo_stale": {
+    "pl": "Czas na cofnięcie minął albo jeden z wpisów został już zmieniony.",
+    "en": "The undo period ended or one of the entries has since changed."
+  },
+  "collection_cover_cleanup_busy": {
+    "pl": "Trwa porządkowanie tej okładki. Spróbuj ponownie za chwilę.",
+    "en": "This cover is being cleaned up. Try again in a moment."
+  },
   "ai_not_configured": {
     "pl": "Funkcja Dodaj Gry AI jest niedostępna bez klucza Gemini API.",
     "en": "Add Games AI is unavailable without a Gemini API key."
   },
   "ai_duplicates_not_configured": {
-    "pl": "Wyszukiwanie powtórzeń jest niedostępne bez klucza Gemini API.",
-    "en": "Duplicate detection is unavailable without a Gemini API key."
+    "pl": "Ocena podobnych par wymaga konfiguracji Gemini API.",
+    "en": "Reviewing similar pairs requires a configured Gemini API key."
   },
   "ai_duplicates_invalid": {
-    "pl": "Wybierz wpis do zachowania i potwierdź operację.",
-    "en": "Choose the entry to keep and confirm the action."
+    "pl": "Sprawdź parę oraz wybór wpisu i okładki przed potwierdzeniem.",
+    "en": "Check the pair, selected entry and cover before confirming."
   },
   "ai_duplicates_stale": {
     "pl": "Wpisy się zmieniły lub podgląd wygasł. Uruchom ponownie wyszukiwanie powtórzeń.",

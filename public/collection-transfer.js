@@ -155,6 +155,7 @@ async function submitCollectionTransfer(mode, records, generation, normalize = t
       throw uiError('Nie udało się potwierdzić importu. Sprawdź aktualną kolekcję przed ponowieniem.',
         'Could not confirm the import. Check your current collection before retrying.');
     }
+    if (mode === 'replace' && typeof collectionActions !== 'undefined') collectionActions?.clear();
     try { await apiRequest('GET', undefined, generation, { reloadCollection: true }); }
     catch (error) {
       if (ignoredSessionError(error)) throw error;
