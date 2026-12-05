@@ -61,7 +61,7 @@ function createCollectionActions() {
     $('bulkSelectFiltered').disabled = saving || !filtered.length;
     $('bulkClear').disabled = saving || !selection.size;
     $('bulkFields').disabled = saving || !selection.size;
-    $('bulkPlatforms').disabled = !$('bulkPlatformMode').value;
+    $('bulkPlatforms').disabled = $('bulkPlatformMode').value !== 'replace';
     $('bulkConfirm').disabled = saving;
     setUiText($('bulkSelectionCount'), `Zaznaczono ${selection.size} z maks. ${limit} gier`,
       `${selection.size} selected, up to ${limit} games`);
@@ -134,9 +134,14 @@ function createCollectionActions() {
     const status = $('bulkStatus').value;
     const edition = $('bulkEdition').value;
     const mode = $('bulkPlatformMode').value;
-    const platformNames = mode ? gamePlatforms($('bulkPlatforms').value) : [];
+    if (mode && mode !== 'replace') {
+      bulkMessage('Odśwież stronę, aby użyć aktualnej edycji zbiorczej.', 'Reload the page to use the current bulk editor.');
+      return;
+    }
+    const replacePlatforms = mode === 'replace';
+    const platformNames = replacePlatforms ? gamePlatforms($('bulkPlatforms').value) : [];
     const platformValue = platformListForStorage(platformNames);
-    if (mode && (!platformNames.length || platformNames.length > 50 || Array.from(platformValue).length > 400)) {
+    if (replacePlatforms && (!platformNames.length || platformNames.length > 50 || Array.from(platformValue).length > 400)) {
       bulkMessage('Wpisz od 1 do 50 platform. Cała lista może mieć do 400 znaków.',
         'Enter 1 to 50 platforms. The full list can contain up to 400 characters.');
       $('bulkPlatforms').focus();
@@ -149,15 +154,7 @@ function createCollectionActions() {
       if (!selection.has(game.id) || selection.get(game.id) !== game.revision) continue;
       const changeStatus = Boolean(status && status !== game.status);
       const changeEdition = Boolean(edition && edition !== game.edition);
-      const existing = gamePlatforms(game.platform);
-      const platforms = mode === 'add' ? [...new Set([...existing, ...platformNames])] : platformNames;
-      const platformResult = platformListForStorage(platforms);
-      if (mode && (platforms.length > 50 || Array.from(platformResult).length > 400)) {
-        bulkMessage(`Lista platform gry „${game.title}” przekroczyłaby limit.`,
-          `The platform list for “${game.title}” would exceed the limit.`);
-        return;
-      }
-      const changePlatform = Boolean(mode && platformResult !== platformListForStorage(existing));
+      const changePlatform = replacePlatforms && platformValue !== platformListForStorage(gamePlatforms(game.platform));
       if (!changeStatus && !changeEdition && !changePlatform) continue;
       records.push([game.id, game.revision]);
       changesStatus ||= changeStatus;
@@ -169,14 +166,13 @@ function createCollectionActions() {
       return;
     }
 
-    const platform = changesPlatform ? { mode, value: platformValue } : null;
+    const platform = changesPlatform ? { mode: 'replace', value: platformValue } : null;
     preview = { action: 'collection-bulk-edit', games: records, confirmed: true, delta: true,
       ...(changesStatus ? { status } : {}), ...(changesEdition ? { edition } : {}), ...(platform ? { platform } : {}) };
     const details = [
       changesStatus ? [`Status – ${status}`, `Status – ${englishGameLabels.status.get(status)}`] : null,
       changesEdition ? [`Wydanie – ${edition}`, `Edition – ${englishGameLabels.edition.get(edition)}`] : null,
-      platform ? [`${mode === 'add' ? 'Dodaj platformy' : 'Zastąp platformy'} – ${platformValue}`,
-        `${mode === 'add' ? 'Add platforms' : 'Replace platforms'} – ${platformValue}`] : null,
+      platform ? [`Zastąp platformy – ${platformValue}`, `Replace platforms – ${platformValue}`] : null,
     ].filter(Boolean);
     bulkMessage(`Wpisy do zmiany (${records.length} z ${selection.size}). ${details.map(item => item[0]).join('. ')}.`,
       `Entries to update (${records.length} of ${selection.size}). ${details.map(item => item[1]).join('. ')}.`);

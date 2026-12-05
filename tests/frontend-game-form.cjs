@@ -170,6 +170,7 @@ async function main(){
   const other={...first,id:'bulk-other',revision:'c'.repeat(64),title:'Different game'};
   test.seed([first,second,other]);test.context.render();
   const {bulkToggle,bulkStatus,bulkEdition,bulkPlatformMode,bulkPlatforms,bulkEditor,bulkPreview,bulkConfirm}=test.nodes;
+  assert.deepEqual(Array.from(bulkPlatformMode.querySelectorAll('option'),option=>option.value),['','replace']);
   test.fire(bulkToggle,'click');assert.equal(bulkEditor.hidden,false);
   test.nodes.search.value='Bulk ';test.fire(test.nodes.search,'input');
   test.fire(test.nodes.bulkSelectFiltered,'click');
@@ -177,20 +178,21 @@ async function main(){
   const choices=test.queryAll('#grid input[data-bulk-game]');
   assert.deepEqual(choices.filter(input=>input.checked).map(input=>input.dataset.bulkGame),[first.id,second.id]);
   choices[1].checked=false;test.fire(choices[1],'change');
-  bulkStatus.value='Ograna';bulkEdition.value='Cyfrowe';bulkPlatformMode.value='add';test.fire(bulkPlatformMode,'change');
+  bulkStatus.value='Ograna';bulkEdition.value='Cyfrowe';bulkPlatformMode.value='replace';test.fire(bulkPlatformMode,'change');
   assert.equal(bulkPlatforms.disabled,false);
-  bulkPlatforms.value='PC, Xbox 360';test.fire(bulkPlatforms,'input');
+  bulkPlatforms.value='Xbox 360';test.fire(bulkPlatforms,'input');
   test.fire(test.nodes.bulkEditForm,'submit');assert.equal(test.requests.length,0);
-  assert.match(bulkPreview.textContent,/1 z 1.*Status.*Wydanie.*Dodaj platformy/);
+  assert.match(bulkPreview.textContent,/1 z 1.*Status.*Wydanie.*Zastąp platformy/);
   assert.equal(bulkConfirm.hidden,false);
   test.fire(bulkConfirm,'click');await flush();
   assert.deepEqual(JSON.parse(test.requests[0].options.body),{action:'collection-bulk-edit',games:[[first.id,first.revision]],
-   confirmed:true,delta:true,status:'Ograna',edition:'Cyfrowe',platform:{mode:'add',value:'PC, Xbox 360'}});
-  const updated={id:first.id,revision:'d'.repeat(64),status:'Ograna',edition:'Cyfrowe',platform:'PC, Xbox 360'};
+   confirmed:true,delta:true,status:'Ograna',edition:'Cyfrowe',platform:{mode:'replace',value:'Xbox 360'}});
+  const updated={id:first.id,revision:'d'.repeat(64),status:'Ograna',edition:'Cyfrowe',platform:'Xbox 360'};
   test.respond(0,200,{ok:true,updatedGames:[updated]});await flush();
   assert.equal(bulkEditor.hidden,true);
   const stored=vm.runInContext('games',test.context);
   assert.equal(stored[0].title,first.title);assert.equal(stored[0].status,'Ograna');assert.equal(stored[1].status,second.status);
+  assert.equal(stored[0].platform,'Xbox 360');assert.equal(stored[1].platform,'PC');
   assert.equal(test.queryAll('#grid input[data-bulk-game]').some(input=>!input.parentElement.hidden),false);
   test.seed(Array.from({length:101},(_,index)=>({...first,id:`bulk-limit-${index}`})));test.context.render();
   test.fire(bulkToggle,'click');test.fire(test.nodes.bulkSelectFiltered,'click');
