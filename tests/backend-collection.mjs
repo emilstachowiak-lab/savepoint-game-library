@@ -30,11 +30,16 @@ const call = (action, body) => collectionAction(db, session, action, body, () =>
     { status: 422, id: 'collection_bulk_invalid' });
   await assert.rejects(edit('collection-bulk-edit', { confirmed: true, games: [selected[0], ['second', 'a'.repeat(64)]], status: 'Ograna' }),
     { status: 409, id: 'collection_conflict' });
+  await assert.rejects(edit('collection-bulk-edit', { confirmed: true, games: selected,
+    status: 'Ograna', edition: 'Cyfrowe', platform: { mode: 'add', value: 'Xbox One' } }),
+    { status: 422, id: 'collection_bulk_invalid' });
   assert.equal(edits.prepare("SELECT count(*) AS n FROM games WHERE status = 'Ograna'").get().n, 0);
+  assert.deepEqual(new Map((await listGames(editsDb)).map(game => [game.id, game])),
+    new Map(saved.map(game => [game.id, game])));
   const { updatedGames } = await edit('collection-bulk-edit', { confirmed: true, games: selected,
-    status: 'Ograna', edition: 'Cyfrowe', platform: { mode: 'add', value: 'Xbox One, PC' } });
+    status: 'Ograna', edition: 'Cyfrowe' });
   assert.deepEqual(updatedGames.map(({ id, platform, status, edition }) => [id, platform, status, edition]),
-    [['first', 'PC, Xbox One', 'Ograna', 'Cyfrowe'], ['second', 'PC, Xbox One', 'Ograna', 'Cyfrowe']]);
+    [['first', 'PC', 'Ograna', 'Cyfrowe'], ['second', 'PC', 'Ograna', 'Cyfrowe']]);
   assert(updatedGames.every((game, index) => game.revision !== selected[index][1]));
   assert.equal(edits.prepare("SELECT cover_url FROM games WHERE id = 'first'").get().cover_url, saved[0].coverUrl);
   assert.equal(edits.prepare("SELECT status FROM games WHERE id = 'third'").get().status, 'Do ogrania');

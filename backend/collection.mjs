@@ -213,7 +213,7 @@ export async function bulkEditGames(db, session, body, snapshot = () => readFull
   const { games, status, edition, platform } = body;
   if (body.confirmed !== true || !Array.isArray(games) || !games.length || games.length > 100) invalid();
   if (status !== undefined && !bulkStatuses.has(status) || edition !== undefined && !bulkEditions.has(edition)
-    || platform !== undefined && (!object(platform) || !['add', 'replace'].includes(platform.mode)
+    || platform !== undefined && (!object(platform) || platform.mode !== 'replace'
       || typeof platform.value !== 'string')) invalid();
   if (status === undefined && edition === undefined && platform === undefined) invalid();
   const ids = new Set();
@@ -226,11 +226,8 @@ export async function bulkEditGames(db, session, body, snapshot = () => readFull
   const refs = JSON.stringify(games);
   const original = await rows(sql(db, `SELECT ${bulkFields} ${bulkRefs} WHERE ${bulkRev} ORDER BY refs.key`, refs));
   if (original.length !== games.length) fail(409, 'collection_conflict');
-  const changes = original.map(game => {
-    const updatedPlatform = platform?.mode === 'add' ? normalizePlatform([...new Set(
-      `${game.platform},${platformValue}`.split(',').map(trim).filter(Boolean))].join(',')) : platformValue ?? game.platform;
-    return [game.id, updatedPlatform, edition ?? game.edition, status ?? game.status];
-  });
+  const changes = original.map(game => [game.id, platformValue ?? game.platform,
+    edition ?? game.edition, status ?? game.status]);
   const update = sql(db, `WITH desired AS (
       SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS platform,
         json_extract(value, '$[2]') AS edition, json_extract(value, '$[3]') AS status FROM json_each(?)
