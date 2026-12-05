@@ -596,7 +596,7 @@ button:disabled {
 
 .bulk-editor { margin-bottom: 10px; }
 
-.bulk-selection-tools, .bulk-confirmation, .bulk-current-game,
+.bulk-selection-tools, .bulk-current-game,
 .manual-duplicate-warning > div, .collection-undo {
   display: flex;
   flex-wrap: wrap;
@@ -616,10 +616,11 @@ button:disabled {
 }
 
 .bulk-fields .field { min-width: 0; }
-.bulk-fields .field > :is(input, select) { width: 100%; }
+.bulk-fields .field > select { width: 100%; }
+.bulk-fields > button { align-self: end; }
 .bulk-current-game { margin-top: 8px; overflow-wrap: anywhere; }
 .bulk-current-game input, .bulk-card-select input { accent-color: var(--lime); }
-.bulk-confirmation #bulkPreview { overflow-wrap: anywhere; }
+.bulk-feedback { margin: 0; overflow-wrap: anywhere; }
 
 .bulk-card-select {
   position: absolute;

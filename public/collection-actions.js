@@ -3,27 +3,21 @@ function createCollectionActions() {
   const toggle = $('bulkToggle');
   const editor = $('bulkEditor');
   const form = $('bulkEditForm');
+  const feedback = $('bulkFeedback');
   const undoBanner = $('collectionUndo');
-  if (!toggle || !editor || !form || !undoBanner) return null;
+  if (!toggle || !editor || !form || !feedback || !undoBanner) return null;
 
   const limit = 100;
   const selection = new Map();
   let filtered = [];
   let selecting = false;
-  let preview = null;
   let saving = false;
   let undo = null;
   let undoTimer;
 
   function bulkMessage(polish, english) {
-    setUiText($('bulkPreview'), polish, english);
-    $('bulkPreview').hidden = !polish;
-  }
-
-  function resetPreview() {
-    preview = null;
-    $('bulkConfirm').hidden = true;
-    bulkMessage('');
+    setUiText(feedback, polish, english);
+    feedback.hidden = !polish;
   }
 
   function refreshCards(cards = null) {
@@ -61,8 +55,7 @@ function createCollectionActions() {
     $('bulkSelectFiltered').disabled = saving || !filtered.length;
     $('bulkClear').disabled = saving || !selection.size;
     $('bulkFields').disabled = saving || !selection.size;
-    $('bulkPlatforms').disabled = $('bulkPlatformMode').value !== 'replace';
-    $('bulkConfirm').disabled = saving;
+    $('bulkConfirm').disabled = saving || !selection.size || !($('bulkStatus').value || $('bulkEdition').value);
     setUiText($('bulkSelectionCount'), `Zaznaczono ${selection.size} z maks. ${limit} gier`,
       `${selection.size} selected, up to ${limit} games`);
   }
@@ -77,13 +70,13 @@ function createCollectionActions() {
         selection.delete(id);
         changed = true;
       }
-      if (changed) resetPreview();
+      if (changed) bulkMessage('');
     }
     refreshControls();
   }
 
   function selectionChanged() {
-    resetPreview();
+    bulkMessage('');
     refreshControls();
     refreshCards();
   }
@@ -128,63 +121,30 @@ function createCollectionActions() {
     selectionChanged();
   }
 
-  function makePreview(event) {
+  async function saveBulk(event) {
     event.preventDefault();
     if (!selecting || saving || !selection.size || !privateViewUsable()) return;
     const status = $('bulkStatus').value;
     const edition = $('bulkEdition').value;
-    const mode = $('bulkPlatformMode').value;
-    if (mode && mode !== 'replace') {
-      bulkMessage('Odśwież stronę, aby użyć aktualnej edycji zbiorczej.', 'Reload the page to use the current bulk editor.');
-      return;
-    }
-    const replacePlatforms = mode === 'replace';
-    const platformNames = replacePlatforms ? gamePlatforms($('bulkPlatforms').value) : [];
-    const platformValue = platformListForStorage(platformNames);
-    if (replacePlatforms && (!platformNames.length || platformNames.length > 50 || Array.from(platformValue).length > 400)) {
-      bulkMessage('Wpisz od 1 do 50 platform. Cała lista może mieć do 400 znaków.',
-        'Enter 1 to 50 platforms. The full list can contain up to 400 characters.');
-      $('bulkPlatforms').focus();
-      return;
-    }
+    if (!status && !edition) return;
 
     const records = [];
-    let changesStatus = false, changesEdition = false, changesPlatform = false;
     for (const game of games) {
-      if (!selection.has(game.id) || selection.get(game.id) !== game.revision) continue;
-      const changeStatus = Boolean(status && status !== game.status);
-      const changeEdition = Boolean(edition && edition !== game.edition);
-      const changePlatform = replacePlatforms && platformValue !== platformListForStorage(gamePlatforms(game.platform));
-      if (!changeStatus && !changeEdition && !changePlatform) continue;
-      records.push([game.id, game.revision]);
-      changesStatus ||= changeStatus;
-      changesEdition ||= changeEdition;
-      changesPlatform ||= changePlatform;
+      if (selection.get(game.id) !== game.revision || !game.revision) continue;
+      if ((status && status !== game.status) || (edition && edition !== game.edition)) {
+        records.push([game.id, game.revision]);
+      }
     }
     if (!records.length) {
       bulkMessage('Wybrane wpisy mają już te wartości.', 'The selected entries already have these values.');
       return;
     }
 
-    const platform = changesPlatform ? { mode: 'replace', value: platformValue } : null;
-    preview = { action: 'collection-bulk-edit', games: records, confirmed: true, delta: true,
-      ...(changesStatus ? { status } : {}), ...(changesEdition ? { edition } : {}), ...(platform ? { platform } : {}) };
-    const details = [
-      changesStatus ? [`Status – ${status}`, `Status – ${englishGameLabels.status.get(status)}`] : null,
-      changesEdition ? [`Wydanie – ${edition}`, `Edition – ${englishGameLabels.edition.get(edition)}`] : null,
-      platform ? [`Zastąp platformy – ${platformValue}`, `Replace platforms – ${platformValue}`] : null,
-    ].filter(Boolean);
-    bulkMessage(`Wpisy do zmiany (${records.length} z ${selection.size}). ${details.map(item => item[0]).join('. ')}.`,
-      `Entries to update (${records.length} of ${selection.size}). ${details.map(item => item[1]).join('. ')}.`);
-    $('bulkConfirm').hidden = false;
-    $('bulkConfirm').focus();
-  }
-
-  async function saveBulk() {
-    if (!preview || saving || !privateViewUsable()) return;
+    const change = { action: 'collection-bulk-edit', games: records, confirmed: true, delta: true,
+      ...(status ? { status } : {}), ...(edition ? { edition } : {}) };
     const generation = sessionGeneration;
-    const change = preview;
     saving = true;
+    bulkMessage('');
     refreshControls();
     refreshCards();
     try {
@@ -198,7 +158,6 @@ function createCollectionActions() {
     } catch (error) {
       if (ignoredSessionError(error) || generation !== sessionGeneration) return;
       if (error.status === 409 || uncertainCollectionWrite(error)) {
-        resetPreview();
         await apiRequest('GET', undefined, generation, { reloadCollection: true }).catch(() => {});
       }
       if (generation === sessionGeneration && !logoutPending) bulkMessage(...uiErrorText(error));
@@ -283,10 +242,8 @@ function createCollectionActions() {
   $('bulkClear').addEventListener('click', () => { selection.clear(); selectionChanged(); });
   $('grid').addEventListener('change', event => updateSelection(event.target));
   $('bulkCurrentCheckbox').addEventListener('change', event => updateSelection(event.target));
-  form.addEventListener('input', resetPreview);
-  form.addEventListener('change', () => { resetPreview(); refreshControls(); });
-  form.addEventListener('submit', makePreview);
-  $('bulkConfirm').addEventListener('click', saveBulk);
+  form.addEventListener('change', () => { bulkMessage(''); refreshControls(); });
+  form.addEventListener('submit', saveBulk);
   $('collectionUndoButton').addEventListener('click', useUndo);
   return {
     setEntries, refreshCards, offerUndo,
