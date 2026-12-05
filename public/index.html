@@ -30,7 +30,7 @@
         pointer-events: none !important;
       }
     </style>
-    <link rel="stylesheet" href="base.css?v=20261204-1">
+    <link rel="stylesheet" href="base.css?v=20261205-2">
     <!-- Optional sheets use data-themes to list their theme keys. Keep the
          shared rules before their overrides because appearance.js only sets href. -->
     <link rel="stylesheet" data-theme-style="luna.css?v=20261128-3d-backgrounds" data-themes="luna" data-3d-background-style="aquarium">
@@ -639,23 +639,9 @@ SOFTWARE.
                     <option value="Fizyczne i cyfrowe" data-en="Physical and digital">Fizyczne i cyfrowe</option>
                   </select>
                 </label>
-                <label class="field" for="bulkPlatformMode">
-                  <span data-en="Platforms">Platformy</span>
-                  <select id="bulkPlatformMode">
-                    <option value="" data-en="Keep current">Bez zmian</option>
-                    <option value="replace" data-en="Replace platforms">Zastąp platformy</option>
-                  </select>
-                </label>
-                <label class="field" for="bulkPlatforms">
-                  <span data-en="Platform names, separated by commas">Nazwy platform oddzielone przecinkami</span>
-                  <input id="bulkPlatforms" maxlength="800" disabled>
-                </label>
-                <button class="secondary" type="submit" data-en="Preview changes">Podgląd zmian</button>
+                <button class="primary" type="submit" id="bulkConfirm" data-en="Confirm and save" disabled>Potwierdź i zapisz</button>
               </fieldset>
-              <div class="bulk-confirmation">
-                <p id="bulkPreview" role="status" aria-live="polite" hidden></p>
-                <button class="primary" type="button" id="bulkConfirm" data-en="Confirm and save" hidden>Potwierdź i zapisz</button>
-              </div>
+              <p class="bulk-feedback" id="bulkFeedback" role="status" aria-live="polite" hidden></p>
             </form>
           </section>
           <div class="game-grid" id="grid"></div>
@@ -1022,7 +1008,7 @@ SOFTWARE.
     <script src="aero-background.js?v=20261122-readability" defer></script>
     <script src="session-api.js?v=20261204-1" defer></script>
     <script src="collection-transfer.js?v=20261204-1" defer></script>
-    <script src="collection-actions.js?v=20261205-1" defer></script>
+    <script src="collection-actions.js?v=20261205-2" defer></script>
     <script src="app.js?v=20261204-1" defer></script>
   </body>
 </html>

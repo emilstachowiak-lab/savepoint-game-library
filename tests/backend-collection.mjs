@@ -22,7 +22,8 @@ const call = (action, body) => collectionAction(db, session, action, body, () =>
   const edit = (action, body, active = owner) => collectionAction(editsDb, active, action, { ...body, delta: true });
   const saved = await Promise.all(['first', 'second', 'third'].map(async (id, index) => {
     const coverUrl = index === 0 ? 'https://images.example.org/cover.png' : '';
-    const { game } = await edit('save', { game: { ...original, id, coverUrl } });
+    const platform = index === 1 ? 'Xbox One' : original.platform;
+    const { game } = await edit('save', { game: { ...original, id, coverUrl, platform } });
     return game;
   }));
   const selected = saved.slice(0, 2).map(game => [game.id, game.revision]);
@@ -30,22 +31,33 @@ const call = (action, body) => collectionAction(db, session, action, body, () =>
     { status: 422, id: 'collection_bulk_invalid' });
   await assert.rejects(edit('collection-bulk-edit', { confirmed: true, games: [selected[0], ['second', 'a'.repeat(64)]], status: 'Ograna' }),
     { status: 409, id: 'collection_conflict' });
-  await assert.rejects(edit('collection-bulk-edit', { confirmed: true, games: selected,
-    status: 'Ograna', edition: 'Cyfrowe', platform: { mode: 'add', value: 'Xbox One' } }),
-    { status: 422, id: 'collection_bulk_invalid' });
+  for (const mode of ['add', 'replace']) {
+    await assert.rejects(edit('collection-bulk-edit', { confirmed: true, games: selected,
+      status: 'Ograna', edition: 'Cyfrowe', platform: { mode, value: 'Nintendo Switch' } }),
+      { status: 422, id: 'collection_bulk_invalid' });
+  }
   assert.equal(edits.prepare("SELECT count(*) AS n FROM games WHERE status = 'Ograna'").get().n, 0);
   assert.deepEqual(new Map((await listGames(editsDb)).map(game => [game.id, game])),
     new Map(saved.map(game => [game.id, game])));
   const { updatedGames } = await edit('collection-bulk-edit', { confirmed: true, games: selected,
     status: 'Ograna', edition: 'Cyfrowe' });
   assert.deepEqual(updatedGames.map(({ id, platform, status, edition }) => [id, platform, status, edition]),
-    [['first', 'PC', 'Ograna', 'Cyfrowe'], ['second', 'PC', 'Ograna', 'Cyfrowe']]);
+    [['first', 'PC', 'Ograna', 'Cyfrowe'], ['second', 'Xbox One', 'Ograna', 'Cyfrowe']]);
   assert(updatedGames.every((game, index) => game.revision !== selected[index][1]));
   assert.equal(edits.prepare("SELECT cover_url FROM games WHERE id = 'first'").get().cover_url, saved[0].coverUrl);
   assert.equal(edits.prepare("SELECT status FROM games WHERE id = 'third'").get().status, 'Do ogrania');
-  const replacement = await edit('collection-bulk-edit', { confirmed: true,
-    games: [[updatedGames[1].id, updatedGames[1].revision]], platform: { mode: 'replace', value: 'Nintendo Switch' } });
-  assert.equal(replacement.updatedGames[0].platform, 'Nintendo Switch');
+  const currentRefs = updatedGames.map(game => [game.id, game.revision]);
+  const unchanged = await edit('collection-bulk-edit', { confirmed: true, games: currentRefs, status: 'Ograna' });
+  assert.deepEqual(unchanged.updatedGames, updatedGames);
+  const statusOnly = await edit('collection-bulk-edit', { confirmed: true, games: [currentRefs[1]], status: 'W trakcie' });
+  const [second] = statusOnly.updatedGames;
+  assert.deepEqual({ ...second }, { ...updatedGames[1], status: 'W trakcie', revision: second.revision });
+  assert.notEqual(second.revision, currentRefs[1][1]);
+  const editionOnly = await edit('collection-bulk-edit', { confirmed: true,
+    games: [[second.id, second.revision]], edition: 'Fizyczne' });
+  const [secondEdited] = editionOnly.updatedGames;
+  assert.deepEqual({ ...secondEdited }, { ...second, edition: 'Fizyczne', revision: secondEdited.revision });
+  assert.notEqual(secondEdited.revision, second.revision);
   console.log('PASS: confirmed bulk edits apply atomically to the selected revisions and preserve other fields.');
 
   const deletion = { id: 'first', revision: updatedGames[0].revision };

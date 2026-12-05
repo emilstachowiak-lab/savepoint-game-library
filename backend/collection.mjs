@@ -210,33 +210,26 @@ const bulkRev = "games.revision = json_extract(refs.value, '$[1]')";
 
 export async function bulkEditGames(db, session, body, snapshot = () => readFullCollection(db)) {
   const invalid = () => fail(422, 'collection_bulk_invalid');
-  const { games, status, edition, platform } = body;
+  const { games, status, edition } = body;
   if (body.confirmed !== true || !Array.isArray(games) || !games.length || games.length > 100) invalid();
   if (status !== undefined && !bulkStatuses.has(status) || edition !== undefined && !bulkEditions.has(edition)
-    || platform !== undefined && (!object(platform) || platform.mode !== 'replace'
-      || typeof platform.value !== 'string')) invalid();
-  if (status === undefined && edition === undefined && platform === undefined) invalid();
+    || Object.hasOwn(body, 'platform')) invalid();
+  if (status === undefined && edition === undefined) invalid();
   const ids = new Set();
   for (const ref of games) {
     if (!Array.isArray(ref) || ref.length !== 2 || !isGameId(ref[0]) || !isRevision(ref[1])) invalid();
     if (ids.has(ref[0].toLowerCase())) invalid();
     ids.add(ref[0].toLowerCase());
   }
-  const platformValue = platform ? normalizePlatform(platform.value) : null;
   const refs = JSON.stringify(games);
-  const original = await rows(sql(db, `SELECT ${bulkFields} ${bulkRefs} WHERE ${bulkRev} ORDER BY refs.key`, refs));
-  if (original.length !== games.length) fail(409, 'collection_conflict');
-  const changes = original.map(game => [game.id, platformValue ?? game.platform,
-    edition ?? game.edition, status ?? game.status]);
-  const update = sql(db, `WITH desired AS (
-      SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS platform,
-        json_extract(value, '$[2]') AS edition, json_extract(value, '$[3]') AS status FROM json_each(?)
+  const update = sql(db, `WITH selected AS (
+      SELECT json_extract(value, '$[0]') AS id FROM json_each(?1)
     )
-    UPDATE games SET platform = desired.platform, edition = desired.edition, status = desired.status,
-      revision = lower(hex(randomblob(32))) FROM desired
-    WHERE games.id = desired.id COLLATE BINARY
-      AND (games.platform <> desired.platform OR games.edition <> desired.edition OR games.status <> desired.status)`,
-  JSON.stringify(changes));
+    UPDATE games SET edition = COALESCE(?2, games.edition), status = COALESCE(?3, games.status),
+      revision = lower(hex(randomblob(32))) FROM selected
+    WHERE games.id = selected.id COLLATE BINARY
+      AND (games.edition <> COALESCE(?2, games.edition) OR games.status <> COALESCE(?3, games.status))`,
+  refs, edition ?? null, status ?? null);
   try {
     const result = await db.batch([
       sessionGuard(db, session),
