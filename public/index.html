@@ -23,18 +23,19 @@
       html.privacy-suspended #deleteModalBackdrop,
       html.privacy-suspended #aiImportBackdrop,
       html.privacy-suspended #duplicatesBackdrop,
+      html.privacy-suspended #collectionUndo,
       html.privacy-suspended #toast,
       html.privacy-suspended #sessionWarning {
         visibility: hidden !important;
         pointer-events: none !important;
       }
     </style>
-    <link rel="stylesheet" href="base.css?v=20261127-audit-fixes">
+    <link rel="stylesheet" href="base.css?v=20261204-1">
     <!-- Optional sheets use data-themes to list their theme keys. Keep the
          shared rules before their overrides because appearance.js only sets href. -->
     <link rel="stylesheet" data-theme-style="luna.css?v=20261128-3d-backgrounds" data-themes="luna" data-3d-background-style="aquarium">
     <link rel="stylesheet" href="ai-import.css?v=20261120-ai-cover-search-1">
-    <link rel="stylesheet" href="duplicates.css?v=20261121-duplicates">
+    <link rel="stylesheet" href="duplicates.css?v=20261204-1">
     <link rel="stylesheet" data-theme-style="retro.css?v=20261111-classic-1" data-themes="classic classic2 classic3">
     <link rel="stylesheet" data-theme-style="classic3-background.css?v=20261122-readability-1" data-themes="classic3">
     <link rel="stylesheet" data-theme-style="classic-background.css?v=20261122-readability-1" data-themes="classic">
@@ -530,7 +531,7 @@ SOFTWARE.
             <p data-en="All your boxed games and digital purchases in one place.">Wszystkie pudełka i cyfrowe zakupy w jednym miejscu.</p>
           </div>
           <div class="hero-actions">
-            <button class="secondary" id="findDuplicatesBtn" type="button" aria-haspopup="dialog" data-module-src="duplicates.js?v=20261203"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-search"></use></svg><span data-en="Find duplicates">Znajdź powtórzenia</span></button>
+            <button class="secondary" id="findDuplicatesBtn" type="button" aria-haspopup="dialog" data-module-src="duplicates.js?v=20261204-1"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-search"></use></svg><span data-en="Find duplicates">Znajdź powtórzenia</span></button>
             <button class="secondary" id="addAiBtn" type="button" aria-haspopup="dialog" data-module-src="ai-import.js?v=20261202-3"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add Games AI">Dodaj Gry AI</span></button>
             <button class="primary" id="addBtn"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add a game">Dodaj grę</span></button>
           </div>
@@ -602,7 +603,62 @@ SOFTWARE.
               </select>
             </label>
           </div>
-          <div class="count" id="count" aria-live="polite"></div>
+          <div class="collection-results-heading">
+            <div class="count" id="count" aria-live="polite"></div>
+            <button type="button" class="secondary" id="bulkToggle" aria-expanded="false" aria-controls="bulkEditor" disabled data-en="Select games">Zaznacz gry</button>
+          </div>
+          <section class="bulk-editor" id="bulkEditor" aria-label="Edycja zbiorcza" data-en-aria-label="Bulk edit" hidden>
+            <div class="bulk-selection-tools">
+              <span id="bulkSelectionCount" role="status" aria-live="polite"></span>
+              <button type="button" class="secondary" id="bulkSelectFiltered" data-en="Select filtered games">Zaznacz gry z wyników</button>
+              <button type="button" class="secondary" id="bulkClear" data-en="Clear selection">Wyczyść wybór</button>
+            </div>
+            <label class="bulk-current-game" id="bulkCurrentGame" hidden>
+              <input type="checkbox" id="bulkCurrentCheckbox">
+              <span data-en="Select the current game">Zaznacz bieżącą grę</span>
+              <strong id="bulkCurrentTitle"></strong>
+            </label>
+            <form id="bulkEditForm">
+              <fieldset class="bulk-fields" id="bulkFields" disabled>
+                <legend data-en="Fields to change">Pola do zmiany</legend>
+                <label class="field" for="bulkStatus">
+                  <span data-en="Status">Status</span>
+                  <select id="bulkStatus">
+                    <option value="" data-en="Keep current">Bez zmian</option>
+                    <option value="Do ogrania" data-en="To play">Do ogrania</option>
+                    <option value="W trakcie" data-en="In progress">W trakcie</option>
+                    <option value="Ograna" data-en="Completed">Ograna</option>
+                  </select>
+                </label>
+                <label class="field" for="bulkEdition">
+                  <span data-en="Edition">Wydanie</span>
+                  <select id="bulkEdition">
+                    <option value="" data-en="Keep current">Bez zmian</option>
+                    <option value="Fizyczne" data-en="Physical">Fizyczne</option>
+                    <option value="Cyfrowe" data-en="Digital">Cyfrowe</option>
+                    <option value="Fizyczne i cyfrowe" data-en="Physical and digital">Fizyczne i cyfrowe</option>
+                  </select>
+                </label>
+                <label class="field" for="bulkPlatformMode">
+                  <span data-en="Platforms">Platformy</span>
+                  <select id="bulkPlatformMode">
+                    <option value="" data-en="Keep current">Bez zmian</option>
+                    <option value="add" data-en="Add platforms">Dodaj platformy</option>
+                    <option value="replace" data-en="Replace platforms">Zastąp platformy</option>
+                  </select>
+                </label>
+                <label class="field" for="bulkPlatforms">
+                  <span data-en="Platform names, separated by commas">Nazwy platform oddzielone przecinkami</span>
+                  <input id="bulkPlatforms" maxlength="800" disabled>
+                </label>
+                <button class="secondary" type="submit" data-en="Preview changes">Podgląd zmian</button>
+              </fieldset>
+              <div class="bulk-confirmation">
+                <p id="bulkPreview" role="status" aria-live="polite" hidden></p>
+                <button class="primary" type="button" id="bulkConfirm" data-en="Confirm and save" hidden>Potwierdź i zapisz</button>
+              </div>
+            </form>
+          </section>
           <div class="game-grid" id="grid"></div>
         </section>
       </main>
@@ -896,6 +952,13 @@ SOFTWARE.
               </div>
               <div class="selected-platforms" id="selectedPlatforms" aria-live="polite"></div>
             </fieldset>
+            <aside class="manual-duplicate-warning" id="manualDuplicateWarning" hidden>
+              <p id="manualDuplicateText" role="status" aria-live="polite"></p>
+              <div class="bulk-selection-tools">
+                <button type="button" class="secondary" id="manualDuplicateOpen" data-en="Open the existing entry">Otwórz istniejący wpis</button>
+                <button type="button" class="secondary" id="manualDuplicateProceed" data-en="Add another copy">Dodaj kolejny egzemplarz</button>
+              </div>
+            </aside>
           </div>
           <div class="form-actions">
             <span class="form-required-note" data-en="* Required fields: title and console">* Pola wymagane: tytuł i konsola</span>
@@ -933,7 +996,7 @@ SOFTWARE.
           <div>
             <p id="deleteDialogDescription"><span data-en="Remove">Czy usunąć</span> <strong id="deleteGameName"></strong> <span data-en="from your collection?">z kolekcji?</span></p>
             <span id="deleteGamePlatforms" class="delete-platforms"></span>
-            <p class="delete-note" data-en="This action cannot be undone.">Tej operacji nie można cofnąć.</p>
+            <p class="delete-note" data-en="Undo is available for a short time after deletion.">Po usunięciu możesz przez chwilę cofnąć zmianę.</p>
           </div>
         </div>
         <div class="form-actions">
@@ -945,6 +1008,10 @@ SOFTWARE.
     <!-- Screen readers receive action feedback and session warnings through
          live regions. Keep these siblings covered by the private-view guard. -->
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <aside class="collection-undo" id="collectionUndo" hidden>
+      <span id="collectionUndoText" role="status" aria-live="polite"></span>
+      <button class="secondary" id="collectionUndoButton" type="button" data-en="Undo">Cofnij</button>
+    </aside>
     <aside class="session-warning" id="sessionWarning" role="status" aria-live="polite" hidden>
       <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-triangle-alert"></use></svg>
       <span id="sessionWarningText"></span>
@@ -954,8 +1021,9 @@ SOFTWARE.
     <!-- Deferred scripts run in document order. Load the renderer, session,
          and transfer helpers before app.js attaches controls and opens the session. -->
     <script src="aero-background.js?v=20261122-readability" defer></script>
-    <script src="session-api.js?v=20261202-3" defer></script>
-    <script src="collection-transfer.js?v=20261202" defer></script>
-    <script src="app.js?v=20261202-3" defer></script>
+    <script src="session-api.js?v=20261204-1" defer></script>
+    <script src="collection-transfer.js?v=20261204-1" defer></script>
+    <script src="collection-actions.js?v=20261204-1" defer></script>
+    <script src="app.js?v=20261204-1" defer></script>
   </body>
 </html>

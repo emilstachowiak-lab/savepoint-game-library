@@ -12,6 +12,59 @@ const original = { id: 'original', title: 'Original game', platform: 'PC', creat
 await saveGame(db, session, { game: original, delta: true });
 
 const call = (action, body) => collectionAction(db, session, action, body, () => listGamePage(db));
+
+{
+  const { db: editsDb, sqlite: edits } = d1Fixture();
+  const owner = { token: 'synthetic-undo-owner' };
+  const otherSession = { token: 'synthetic-other-owner' };
+  const prepareSession = edits.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)');
+  for (const active of [owner, otherSession]) prepareSession.run(active.token, now(), now());
+  const edit = (action, body, active = owner) => collectionAction(editsDb, active, action, { ...body, delta: true });
+  const saved = await Promise.all(['first', 'second', 'third'].map(async (id, index) => {
+    const coverUrl = index === 0 ? 'https://images.example.org/cover.png' : '';
+    const { game } = await edit('save', { game: { ...original, id, coverUrl } });
+    return game;
+  }));
+  const selected = saved.slice(0, 2).map(game => [game.id, game.revision]);
+  await assert.rejects(edit('collection-bulk-edit', { games: selected, status: 'Ograna' }),
+    { status: 422, id: 'collection_bulk_invalid' });
+  await assert.rejects(edit('collection-bulk-edit', { confirmed: true, games: [selected[0], ['second', 'a'.repeat(64)]], status: 'Ograna' }),
+    { status: 409, id: 'collection_conflict' });
+  assert.equal(edits.prepare("SELECT count(*) AS n FROM games WHERE status = 'Ograna'").get().n, 0);
+  const { updatedGames } = await edit('collection-bulk-edit', { confirmed: true, games: selected,
+    status: 'Ograna', edition: 'Cyfrowe', platform: { mode: 'add', value: 'Xbox One, PC' } });
+  assert.deepEqual(updatedGames.map(({ id, platform, status, edition }) => [id, platform, status, edition]),
+    [['first', 'PC, Xbox One', 'Ograna', 'Cyfrowe'], ['second', 'PC, Xbox One', 'Ograna', 'Cyfrowe']]);
+  assert(updatedGames.every((game, index) => game.revision !== selected[index][1]));
+  assert.equal(edits.prepare("SELECT cover_url FROM games WHERE id = 'first'").get().cover_url, saved[0].coverUrl);
+  assert.equal(edits.prepare("SELECT status FROM games WHERE id = 'third'").get().status, 'Do ogrania');
+  const replacement = await edit('collection-bulk-edit', { confirmed: true,
+    games: [[updatedGames[1].id, updatedGames[1].revision]], platform: { mode: 'replace', value: 'Nintendo Switch' } });
+  assert.equal(replacement.updatedGames[0].platform, 'Nintendo Switch');
+  console.log('PASS: confirmed bulk edits apply atomically to the selected revisions and preserve other fields.');
+
+  const deletion = { id: 'first', revision: updatedGames[0].revision };
+  const removed = await edit('delete', deletion);
+  assert.deepEqual(await edit('delete', deletion), removed, 'Retrying a lost delete reply returns the same undo handle');
+  assert.equal((await listGames(editsDb)).length, 2);
+  await assert.rejects(edit('collection-undo', { token: removed.undo.token }, otherSession), { status: 409, id: 'collection_undo_stale' });
+  const restored = await edit('collection-undo', { token: removed.undo.token });
+  assert.deepEqual(await edit('collection-undo', { token: removed.undo.token }), restored, 'Undo is replay safe');
+  assert.equal(restored.restoredGames[0].coverUrl, saved[0].coverUrl);
+  assert.equal(restored.restoredGames[0].status, 'Ograna');
+  assert.notEqual(restored.restoredGames[0].revision, deletion.revision);
+  const laterDeletion = await edit('delete', { id: 'first', revision: restored.restoredGames[0].revision });
+  edits.prepare('UPDATE collection_undo SET expires = 0 WHERE token = ?').run(laterDeletion.undo.token);
+  await assert.rejects(edit('collection-undo', { token: laterDeletion.undo.token }), { status: 409, id: 'collection_undo_stale' });
+  assert.equal((await listGames(editsDb)).length, 2);
+  const replacementUndo = await edit('delete', { id: 'third', revision: saved[2].revision });
+  await edit('replace', { games: [original] });
+  await assert.rejects(edit('collection-undo', { token: replacementUndo.undo.token }), { status: 409, id: 'collection_undo_stale' });
+  assert.deepEqual((await listGames(editsDb)).map(game => game.id), ['original']);
+  edits.close();
+  console.log('PASS: deletion can be undone briefly, with session isolation and safe retries.');
+}
+
 const start = (uploadId, size, extra = {}) => call('collection-upload-start', { format: 'rows', mode: 'replace', uploadId, size, ...extra });
 const stage = (uploadId, offset, games) => call('collection-upload-group', { uploadId, offset, games });
 const finish = uploadId => call('collection-upload-finish', { uploadId });

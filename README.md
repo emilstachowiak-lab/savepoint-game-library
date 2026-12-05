@@ -40,7 +40,7 @@ Copy the configuration template to a local file.
 cp wrangler.cleanup.jsonc wrangler.cleanup.local.jsonc
 ```
 
-In the local file, set `database_name` and `database_id` to the database created above. Then initialize the database.
+In the local file, set `database_name` and `database_id` to the database created above and set `bucket_name` to the same private R2 bucket used by Pages. Then initialize the database.
 
 ```bash
 npx wrangler@4 d1 migrations apply DB --remote --config wrangler.cleanup.local.jsonc
@@ -88,7 +88,7 @@ Login notifications require `MAIL_FROM` and `MAIL_TO`. Save either address as a 
 ### 5. Redeploy and verify
 
 1. In the Pages project's **Deployments** tab, redeploy the production commit so the Functions receive the bindings and variables. Future commits to `main` deploy through the GitHub integration.
-2. Deploy the scheduled cleanup Worker from the same local configuration. It removes expired uploads, sessions, and rate-limit records every 15 minutes and has no public URL.
+2. Deploy the scheduled cleanup Worker from the same local configuration. It has no public URL. Every 15 minutes it clears expired records and removes a bounded batch of cover copies that have been unused for at least 24 hours.
 
    ```bash
    npx wrangler@4 deploy --config wrangler.cleanup.local.jsonc
@@ -105,6 +105,8 @@ Apply the pending D1 migrations from the updated checkout before merging it into
 ```bash
 npx wrangler@4 d1 migrations apply DB --remote --config wrangler.cleanup.local.jsonc
 ```
+
+After Pages is deployed, redeploy the cleanup Worker with the `DB` and `COVERS` bindings from the production project.
 
 ## Run locally
 

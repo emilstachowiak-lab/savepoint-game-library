@@ -3,6 +3,7 @@ import {
   rows, sha256, sql, validText,
 } from './http.mjs';
 import { sessionGuard } from './auth.mjs';
+import { makeUndo, previousDeleteUndo, undoMutation } from './collection-undo.mjs';
 import {
   collectionBytes, collectionReceiptSeconds, collectionRowLimit, collectionStageBytes, isRowUpload,
   uploadAppend, uploadCancel, uploadRowGroup, uploadStart, uploadState,
@@ -176,13 +177,82 @@ export async function saveGame(db, session, body, snapshot = () => readFullColle
 export async function deleteGame(db, session, body, snapshot = () => readFullCollection(db)) {
   if (!isGameId(body.id)) fail(422, 'invalid_game_data');
   if (!isRevision(body.revision)) fail(409, 'collection_conflict');
-  const result = await db.batch([
-    sessionGuard(db, session),
-    sql(db, 'DELETE FROM games WHERE id = ? COLLATE BINARY AND revision = ?', body.id, body.revision),
-    sql(db, 'SELECT id FROM games WHERE id = ?', body.id),
-  ]);
-  if (result[2].results.length) fail(409, 'collection_conflict');
-  return body.delta === true ? { deletedId: body.id } : snapshot();
+  const { id, revision } = body;
+  const reply = async undo => ({ ...(body.delta === true ? { deletedId: id } : await snapshot()), ...(undo ? { undo } : {}) });
+  const retry = async () => {
+    await sessionGuard(db, session).run();
+    if (await findGame(db, id)) fail(409, 'collection_conflict');
+    return reply(await previousDeleteUndo(db, session, id, revision));
+  };
+  const removed = await findGame(db, id);
+  if (!removed) return retry();
+  if (removed.id !== id || removed.revision !== revision) fail(409, 'collection_conflict');
+  const { undo, statement } = makeUndo(db, session, { removed });
+  try {
+    await db.batch([
+      sessionGuard(db, session),
+      check(db, 'EXISTS(SELECT 1 FROM games WHERE id = ? COLLATE BINARY AND revision = ?)', id, revision),
+      statement,
+      sql(db, 'DELETE FROM games WHERE id = ? COLLATE BINARY', id),
+    ]);
+  } catch (error) {
+    if (!failedCheck(error)) throw error;
+    return retry();
+  }
+  return reply(undo);
+}
+
+const bulkStatuses = new Set(['Do ogrania', 'W trakcie', 'Ograna']);
+const bulkEditions = new Set(['Fizyczne', 'Cyfrowe', 'Fizyczne i cyfrowe']);
+const bulkFields = 'games.id, games.platform, games.edition, games.status, games.revision';
+const bulkRefs = `FROM json_each(?) AS refs JOIN games ON games.id = json_extract(refs.value, '$[0]') COLLATE BINARY`;
+const bulkRev = "games.revision = json_extract(refs.value, '$[1]')";
+
+export async function bulkEditGames(db, session, body, snapshot = () => readFullCollection(db)) {
+  const invalid = () => fail(422, 'collection_bulk_invalid');
+  const { games, status, edition, platform } = body;
+  if (body.confirmed !== true || !Array.isArray(games) || !games.length || games.length > 100) invalid();
+  if (status !== undefined && !bulkStatuses.has(status) || edition !== undefined && !bulkEditions.has(edition)
+    || platform !== undefined && (!object(platform) || !['add', 'replace'].includes(platform.mode)
+      || typeof platform.value !== 'string')) invalid();
+  if (status === undefined && edition === undefined && platform === undefined) invalid();
+  const ids = new Set();
+  for (const ref of games) {
+    if (!Array.isArray(ref) || ref.length !== 2 || !isGameId(ref[0]) || !isRevision(ref[1])) invalid();
+    if (ids.has(ref[0].toLowerCase())) invalid();
+    ids.add(ref[0].toLowerCase());
+  }
+  const platformValue = platform ? normalizePlatform(platform.value) : null;
+  const refs = JSON.stringify(games);
+  const original = await rows(sql(db, `SELECT ${bulkFields} ${bulkRefs} WHERE ${bulkRev} ORDER BY refs.key`, refs));
+  if (original.length !== games.length) fail(409, 'collection_conflict');
+  const changes = original.map(game => {
+    const updatedPlatform = platform?.mode === 'add' ? normalizePlatform([...new Set(
+      `${game.platform},${platformValue}`.split(',').map(trim).filter(Boolean))].join(',')) : platformValue ?? game.platform;
+    return [game.id, updatedPlatform, edition ?? game.edition, status ?? game.status];
+  });
+  const update = sql(db, `WITH desired AS (
+      SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS platform,
+        json_extract(value, '$[2]') AS edition, json_extract(value, '$[3]') AS status FROM json_each(?)
+    )
+    UPDATE games SET platform = desired.platform, edition = desired.edition, status = desired.status,
+      revision = lower(hex(randomblob(32))) FROM desired
+    WHERE games.id = desired.id COLLATE BINARY
+      AND (games.platform <> desired.platform OR games.edition <> desired.edition OR games.status <> desired.status)`,
+  JSON.stringify(changes));
+  try {
+    const result = await db.batch([
+      sessionGuard(db, session),
+      check(db, `(SELECT count(*) ${bulkRefs} WHERE ${bulkRev}) = ?`, refs, games.length),
+      update,
+      sql(db, `SELECT ${bulkFields} ${bulkRefs} ORDER BY refs.key`, refs),
+    ]);
+    return body.delta === true ? { updatedGames: result.at(-1).results } : snapshot();
+  } catch (error) {
+    if (!failedCheck(error)) throw error;
+    await sessionGuard(db, session).run();
+    return fail(409, 'collection_conflict');
+  }
 }
 
 function phpSerialize(value) {
@@ -250,7 +320,8 @@ export async function insertGames(db, session, games, mode, {
         AND kind = 'collection' AND state = 'uploading' AND offset = size AND expires > ?)`, uploadId, session.token, now()));
     commands.push(sql(db, 'UPDATE uploads SET inserted = 0 WHERE id = ?', uploadId));
   }
-  if (mode === 'replace') commands.push(guardVersion(db, expectedVersion), db.prepare('DELETE FROM games'));
+  if (mode === 'replace') commands.push(guardVersion(db, expectedVersion),
+    db.prepare('DELETE FROM collection_undo'), db.prepare('DELETE FROM games'));
 
   for (const data of groups(games)) {
     commands.push(sql(db, `INSERT INTO games(${columns.join(',')})
@@ -295,7 +366,7 @@ async function finishRowUpload(db, session, state) {
   ];
   if (mode === 'replace') commands.push(guardVersion(db, state.expected_collection_version));
   commands.push(check(db, `NOT EXISTS(SELECT 1 ${selected} GROUP BY json_extract(value, '$[0]') COLLATE NOCASE HAVING count(*) > 1)`, state.id));
-  if (mode === 'replace') commands.push(db.prepare('DELETE FROM games'));
+  if (mode === 'replace') commands.push(db.prepare('DELETE FROM collection_undo'), db.prepare('DELETE FROM games'));
   commands.push(sql(db, `INSERT INTO games(${columns.join(',')}) SELECT ${fields} ${selected}
     ON CONFLICT(id) DO UPDATE SET revision = NULL WHERE NOT (${matches})`, state.id),
   sql(db, "UPDATE uploads SET inserted = changes(), state = 'done', expires = ? WHERE id = ?",
@@ -343,6 +414,11 @@ export async function collectionAction(db, session, action, body, snapshot = () 
   switch (action) {
     case 'save': return saveGame(db, session, body, snapshot);
     case 'delete': return deleteGame(db, session, body, snapshot);
+    case 'collection-bulk-edit': return bulkEditGames(db, session, body, snapshot);
+    case 'collection-undo': {
+      const restoredGames = (await undoMutation(db, session, body.token)).map(publicGame);
+      return body.delta === true ? { restoredGames } : snapshot();
+    }
     case 'migrate':
     case 'replace': {
       let expectedVersion = null;

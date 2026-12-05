@@ -4,6 +4,7 @@
   'use strict';
 
   const EDITIONS = ['Fizyczne', 'Cyfrowe', 'Fizyczne i cyfrowe'];
+  const coverApi = typeof API_URL === 'string' ? API_URL : 'api/games.php';
 
   function element(parent, tag, className = '') {
     const child = document.createElement(tag);
@@ -20,6 +21,10 @@
 
   function platforms(game) {
     return game.platform.split(',').map(platform => platform.trim()).filter(Boolean);
+  }
+
+  function hasCover(game) {
+    return game.hasCover ?? Boolean(game.coverUrl);
   }
 
   function validPair(pair) {
@@ -127,9 +132,10 @@
     }
 
     function updatePanelControls(panel, busy) {
-      for (const radio of panel.radios) radio.disabled = busy;
+      for (const radio of [...panel.radios, ...panel.coverRadios]) radio.disabled = busy;
       panel.merge.disabled = busy || panel.keepId === null;
       panel.remove.disabled = busy || panel.keepId === null;
+      panel.dismiss.disabled = busy;
       panel.cancel.disabled = busy;
       panel.apply.disabled = busy;
     }
@@ -157,6 +163,7 @@
       panel.preview.textContent = text(`Po potwierdzeniu wpis „${remove.title}” zostanie usunięty.`,
         `Confirm to remove the entry “${remove.title}”.`);
       panel.mergeDetails.hidden = !merge;
+      panel.coverChoice.hidden = !merge || !panel.coverRadios.length;
       if (merge) {
         // Keep the preview in step with the server's edition and platform merge.
         const combineEditions = EDITIONS.includes(keep.edition) && EDITIONS.includes(remove.edition)
@@ -164,6 +171,7 @@
         const edition = combineEditions ? 'Fizyczne i cyfrowe' : keep.edition;
         panel.mergedPlatforms.textContent = platformLabels([...new Set([...platforms(keep), ...platforms(remove)])]);
         panel.mergedEdition.textContent = gameLabel('edition', edition || '') || '—';
+        for (const radio of panel.coverRadios) radio.checked = radio.value === (panel.coverId ?? keep.id);
       }
       panel.apply.textContent = merge ? text('Potwierdź połączenie', 'Confirm merge') : text('Potwierdź usunięcie', 'Confirm removal');
     }
@@ -172,12 +180,29 @@
       if (!current(view) || pendingWrite || view.scan || panel.keepId === null) return;
       for (const other of view.panels) {
         other.mode = null;
+        other.coverId = null;
         other.confirmation.hidden = true;
       }
       panel.mode = mode;
       refreshPreview(panel);
       panel.confirmation.hidden = false;
       panel.cancel.focus();
+    }
+
+    function addThumbnail(panel, card, game) {
+      if (!hasCover(game) || !/^[a-z0-9-]{1,36}$/i.test(game.id)
+        || typeof game.revision !== 'string' || !/^[a-f0-9]{64}$/.test(game.revision)) return;
+      const image = element(card, 'img', 'duplicates-thumbnail');
+      label(panel.bindings, image, 'Okładka gry ' + game.title, 'Game cover for ' + game.title, 'alt');
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error', () => {
+        image.hidden = true;
+        image.removeAttribute('src');
+      }, { once: true });
+      panel.thumbnails.push(image);
+      image.src = coverApi + '?cover=' + encodeURIComponent(game.id) + '&v=' + game.revision;
     }
 
     function addRecord(view, panel, group, game, index) {
@@ -199,11 +224,12 @@
         updateControls(view);
       });
 
+      addThumbnail(panel, card, game);
       const details = element(card, 'dl', 'duplicates-details');
       const other = game === panel.pair.left ? panel.pair.right : panel.pair.left;
       const coverLabel = () => {
-        if (!(game.hasCover ?? Boolean(game.coverUrl))) return text('Brak', 'None');
-        if ((other.hasCover ?? Boolean(other.coverUrl)) && !(panel.pair.coversMatch ?? game.coverUrl === other.coverUrl)) {
+        if (!hasCover(game)) return text('Brak', 'None');
+        if (hasCover(other) && !(panel.pair.coversMatch ?? game.coverUrl === other.coverUrl)) {
           return text('Inna niż w drugim wpisie', 'Different from the other entry');
         }
         return text('Przypisana', 'Assigned');
@@ -227,8 +253,34 @@
       }
     }
 
+    function addCoverChoices(view, panel, index) {
+      const { left, right, coversMatch } = panel.pair;
+      panel.coverChoice = element(panel.confirmation, 'fieldset', 'duplicates-cover-choice');
+      panel.coverChoice.hidden = true;
+      if ((!hasCover(left) && !hasCover(right)) || coversMatch === true) return;
+      label(panel.bindings, element(panel.coverChoice, 'legend'), 'Okładka po połączeniu', 'Cover after merge');
+      for (const [position, game] of [left, right].entries()) {
+        const choice = element(panel.coverChoice, 'label');
+        const radio = element(choice, 'input');
+        radio.type = 'radio';
+        radio.name = 'duplicates-cover-' + index;
+        radio.value = game.id;
+        panel.coverRadios.push(radio);
+        const polish = position ? 'Drugi wpis' : 'Pierwszy wpis';
+        const english = position ? 'Second entry' : 'First entry';
+        label(panel.bindings, element(choice, 'span'),
+          hasCover(game) ? polish : polish + ' (brak okładki)',
+          hasCover(game) ? english : english + ' (no cover)');
+        radio.addEventListener('change', () => {
+          if (current(view) && !pendingWrite && !view.scan && radio.checked && panel.mode === 'merge') {
+            panel.coverId = game.id;
+          }
+        });
+      }
+    }
+
     function addPanel(view, pair, index) {
-      const panel = { pair, bindings: [], radios: [], keepId: null, mode: null };
+      const panel = { pair, bindings: [], radios: [], coverRadios: [], thumbnails: [], keepId: null, coverId: null, mode: null };
       const row = element(view.results, 'fieldset', 'duplicates-pair');
       panel.row = row;
       if (pair.recommendation === 'merge') {
@@ -245,8 +297,10 @@
         'Połącz wpisy', 'Merge entries');
       panel.remove = label(panel.bindings, control(actions, pair.recommendation === 'delete' ? 'primary' : 'secondary'),
         'Usuń drugi wpis', 'Remove the other entry');
+      panel.dismiss = label(panel.bindings, control(actions), 'To różne gry', 'These are different games');
       panel.merge.addEventListener('click', () => chooseAction(view, panel, 'merge'));
       panel.remove.addEventListener('click', () => chooseAction(view, panel, 'delete'));
+      panel.dismiss.addEventListener('click', () => void dismiss(view, panel));
 
       panel.confirmation = element(row, 'div', 'duplicates-confirmation');
       panel.confirmation.hidden = true;
@@ -256,6 +310,7 @@
       panel.mergedPlatforms = element(panel.mergeDetails, 'dd');
       label(panel.bindings, element(panel.mergeDetails, 'dt'), 'Wydanie po połączeniu', 'Merged edition');
       panel.mergedEdition = element(panel.mergeDetails, 'dd');
+      addCoverChoices(view, panel, index);
       const confirmActions = element(panel.confirmation, 'div', 'duplicates-actions');
       panel.cancel = label(panel.bindings, control(confirmActions), 'Wróć', 'Go back');
       panel.apply = control(confirmActions, 'primary');
@@ -270,6 +325,15 @@
       view.panels.push(panel);
     }
 
+    function clearPanelThumbnails(panel) {
+      for (const image of panel.thumbnails) image.removeAttribute('src');
+    }
+
+    function removePanel(panel) {
+      clearPanelThumbnails(panel);
+      panel.row.remove();
+    }
+
     function resetScan(view) {
       view.local?.scanner.close();
       view.local = null;
@@ -281,6 +345,7 @@
 
     function clearProposals(view) {
       resetScan(view);
+      view.panels.forEach(clearPanelThumbnails);
       view.results.replaceChildren();
       view.panels = [];
       view.nextPanel = 0;
@@ -381,6 +446,35 @@
       }
     }
 
+    async function dismiss(view, panel) {
+      if (!current(view) || pendingWrite || view.scan) return;
+      pendingWrite = true;
+      status(view, 'Zapisuję decyzję…', 'Saving your decision…');
+      updateControls(view);
+      try {
+        await options.ensureReady(view.generation);
+        if (!current(view)) return;
+        const result = await options.request({ action: 'ai-duplicates-dismiss', ticket: panel.pair.ticket }, view.generation);
+        if (!current(view)) return;
+        if (result?.dismissed !== true) throw new Error('Invalid duplicate dismissal response');
+        removePanel(panel);
+        view.panels = view.panels.filter(item => item !== panel);
+        status(view, 'Zapamiętano, że to różne gry.', 'Saved as different games.');
+        view.notice.focus();
+      } catch (error) {
+        if (!current(view)) return;
+        if (error?.status === 409) {
+          removePanel(panel);
+          view.panels = view.panels.filter(item => item !== panel);
+        }
+        showError(view, error, 'Nie udało się zapisać decyzji.', 'Could not save your decision.');
+        view.notice.focus();
+      } finally {
+        pendingWrite = false;
+        if (opened && current(opened)) updateControls(opened);
+      }
+    }
+
     async function apply(view, panel) {
       if (!current(view) || pendingWrite || view.scan || !panel.mode || panel.keepId === null) return;
       const { mode, keepId } = panel;
@@ -397,7 +491,8 @@
         // the dialog must not make the result of a confirmed update ambiguous.
         writeDispatched = true;
         const result = await options.request({ action: 'ai-duplicates-apply', ticket: panel.pair.ticket,
-          mode, keepId, confirmed: true, delta: true }, view.generation);
+          mode, keepId, ...(mode === 'merge' && panel.coverId ? { coverId: panel.coverId } : {}),
+          confirmed: true, delta: true }, view.generation);
         if (!options.isCurrent(view.generation)) return;
         if (!Array.isArray(result?.games)
           && !(result?.game?.id === keepId && affected.includes(result?.deletedId) && result.deletedId !== keepId)) {
@@ -405,14 +500,14 @@
         }
         options.onSaved(result, mode);
         if (!current(view)) {
-          options.notify?.('Zapisano zmianę w kolekcji.', 'Collection change saved.');
+          if (!result.undo) options.notify?.('Zapisano zmianę w kolekcji.', 'Collection change saved.');
           return;
         }
         // A merge or removal can invalidate other proposals for either record.
         resetScan(view);
         view.panels = view.panels.filter(item => {
           if (!affected.includes(item.pair.left.id) && !affected.includes(item.pair.right.id)) return true;
-          item.row.remove();
+          removePanel(item);
           return false;
         });
         status(view, 'Zapisano zmianę. Możesz ponownie sprawdzić kolekcję.', 'Change saved. You can check the collection again.');
@@ -480,8 +575,8 @@
       view.results = element(body, 'div', 'duplicates-results');
       view.results.id = 'duplicatesResults';
       labelNode(element(dialog, 'div', 'form-actions duplicates-help'),
-        'Połączenie łączy platformy oraz zapisane wydania fizyczne i cyfrowe. Zachowuje tytuł, status i okładkę wybranego wpisu.',
-        'A merge combines platforms and saved physical and digital editions. It keeps the selected entry’s title, status and cover.');
+        'Połączenie łączy platformy oraz zapisane wydania fizyczne i cyfrowe. Tytuł i status pochodzą z zachowanego wpisu. Okładkę możesz wybrać osobno.',
+        'A merge combines platforms and saved physical and digital editions. The kept entry supplies the title and status. You can choose the cover separately.');
       updateStatus(view);
       updateControls(view);
     }
@@ -502,6 +597,7 @@
     function close(restoreFocus = true) {
       if (!opened) return;
       const { scan: controller } = opened;
+      opened.panels.forEach(clearPanelThumbnails);
       resetScan(opened);
       opened = null;
       controller?.abort();

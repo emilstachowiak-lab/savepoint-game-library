@@ -124,6 +124,7 @@ function notify(message, english) {
 }
 // Start lazy image requests independently of the background backup queue.
 const COVER_LOAD_TIMEOUT = 10000;
+let collectionActions = null;
 let coverBackupCollection = null;
 let coverBackupQueue = [];
 let coverBackupTimer = null;
@@ -911,6 +912,7 @@ function renderGameCard(entry) {
     `<h3 class="game-title" title="${title}">${title}</h3>` +
     `<div class="cover">
     ${cover}
+    <label class="bulk-card-select" hidden><input type="checkbox" data-bulk-game="${id}" aria-label="${uiText('Zaznacz', 'Select')} ${title}"></label>
     </div>
     <div class="card-body">
     <div class="edition-meta">${editionIcon}<span>${esc(gameLabel('edition', game.edition || 'Fizyczne'))}</span></div>
@@ -956,7 +958,11 @@ function renderCoverflow(grid, list, platform, platforms) {
   }
   coverflow ??= coverflowModule.createCoverflow({
     grid, renderCover: renderGameCover, uiText, gameLabel, icon: aeroIcon,
-    getPlatformGroups, trackCoverImages, privateViewUsable,
+    getPlatformGroups, privateViewUsable,
+    trackCoverImages() {
+      trackCoverImages();
+      collectionActions?.refreshCards([]);
+    },
     setPlatformFilter(platform) {
       $('platformFilter').value = platform;
       render();
@@ -1009,6 +1015,7 @@ function render() {
   const resultUnit = uiText(list.length === 1 ? 'GRA' : list.length > 1 && list.length < 5 ? 'GRY' : 'GIER',
     list.length === 1 ? 'GAME' : 'GAMES');
   $('count').textContent = `${list.length} ${resultUnit}`;
+  collectionActions?.setEntries(list);
   const grid = $('grid');
   function retainDetachedCards(visibleEntries) {
     if (!largeGrid) return;
@@ -1053,6 +1060,7 @@ function render() {
       <p>${message}</p>
       ${addFirstGame}</div>`;
     trackCoverImages();
+    collectionActions?.refreshCards([]);
     return;
   }
   renderedEmptyState = '';
@@ -1076,12 +1084,13 @@ function render() {
       }
       const current = grid.children[index] ?? null;
       if (current !== entry.card) {
-        if (largeGrid && entry.card.parentElement !== grid) changed.push(entry.card);
+        if (entry.card.parentElement !== grid) changed.push(entry.card);
         grid.insertBefore(entry.card, current);
       }
     }
     if (largeGrid) trackCoverImages(changed, start === 0);
     else trackCoverImages();
+    collectionActions?.refreshCards(changed);
     gridRenderPending = end < list.length;
     if (gridRenderPending) requestAnimationFrame(() => mountCards(end));
   }
@@ -1440,6 +1449,7 @@ function clearPrivateData() {
   clearCoverBackups();
   pendingGameDeletes.clear();
   games = [];
+  collectionActions?.clear();
   gridRenderVersion++;
   gridRenderPending = false;
   renderedGridEntries = null;
@@ -1794,6 +1804,50 @@ function gameDraftValues() {
     status: $('status').value
   };
 }
+let manualDuplicateMatcher;
+let manualDuplicateModule;
+function normalizedDuplicateTitle(title) {
+  return title.trim().replace(/\s+/gu, ' ').toLowerCase().normalize('NFC');
+}
+function possibleManualDuplicate(titleInput, selection) {
+  const title = normalizedDuplicateTitle(titleInput);
+  return title && selection.length && games.some(game => normalizedDuplicateTitle(game.title) === title);
+}
+function loadManualDuplicateMatcher() {
+  manualDuplicateModule ??= import('./duplicate-candidates.mjs?v=20261204-1').then(module => {
+    manualDuplicateMatcher = module.exactDuplicateKey;
+  }).catch(error => {
+    manualDuplicateModule = null;
+    throw error;
+  });
+  return manualDuplicateModule;
+}
+function findManualDuplicate({ titleInput, selection }) {
+  const key = manualDuplicateMatcher?.({ title: titleInput, platform: selection });
+  if (!key) return null;
+  const game = games.find(item => manualDuplicateMatcher(item) === key);
+  return game ? { game, signature: JSON.stringify([key, game.id]) } : null;
+}
+function showManualDuplicate(match) {
+  const warning = $('manualDuplicateWarning');
+  if (!warning) return;
+  warning.hidden = !match;
+  const title = match?.game.title;
+  setUiText($('manualDuplicateText'), title ? `„${title}” jest już w kolekcji na tych samych platformach.` : '',
+    title ? `“${title}” is already in your collection on the same platforms.` : '');
+}
+async function updateManualDuplicateWarning() {
+  const draft = gameDraft;
+  if (!$('manualDuplicateWarning') || !draft || draft.id || draft.pending || logoutPending) return;
+  const values = gameDraftValues();
+  if (!possibleManualDuplicate(values.titleInput, values.selection)) { showManualDuplicate(null); return; }
+  if (!manualDuplicateMatcher) {
+    showManualDuplicate(null);
+    try { await loadManualDuplicateMatcher(); } catch { return; }
+    if (gameDraft !== draft || logoutPending || JSON.stringify(values) !== JSON.stringify(gameDraftValues())) return;
+  }
+  showManualDuplicate(findManualDuplicate(values));
+}
 function setDraftOption(id, value) {
   const select = $(id);
   select.querySelector('[data-legacy-value]')?.remove();
@@ -1895,6 +1949,7 @@ function confirmGameDeletion(game) {
 function closeModal() {
   const closed = gameDraft;
   gameDraft = null;
+  showManualDuplicate(null);
   $('modalBackdrop').classList.remove('open');
   setAiCoverSearchVisible(false);
   clearCoverPreview();
@@ -1936,18 +1991,25 @@ window.deleteGame = async id => {
   const game = games.find(item => item.id === id);
   if (!game || pendingGameDeletes.has(game)) return;
   pendingGameDeletes.add(game);
+  const deletion = { action: 'delete', id, revision: game.revision, delta: true };
+  let result;
   try {
     if (!await confirmGameDeletion(game)) return;
     ensureCurrentSession(generation);
     try {
-      await apiRequest('POST', { action: 'delete', id, revision: game.revision, delta: true }, generation);
+      result = await apiRequest('POST', deletion, generation);
     } catch (error) {
       if (ignoredSessionError(error) || generation !== sessionGeneration || logoutPending
           || !await reconcileCollectionWrite(error, generation) || games.some(item => item.id === id)) throw error;
+      if (collectionActions) {
+        // The backend can return the original undo receipt for this exact revision.
+        result = await apiRequest('POST', deletion, generation, { timeoutMs: 3000 }).catch(() => undefined);
+      }
     }
     ensureCurrentSession(generation);
     if (!document.activeElement?.isConnected) restoreCollectionFocus();
-    notify('Gra usunięta z kolekcji', 'Game removed from your collection');
+    if (collectionActions) collectionActions.offerUndo(result, 'Gra usunięta z kolekcji', 'Game removed from your collection');
+    else notify('Gra usunięta z kolekcji', 'Game removed from your collection');
   } catch (error) {
     if (!ignoredSessionError(error) && generation === sessionGeneration && !logoutPending) {
       notify(...uiErrorText(error));
@@ -1995,8 +2057,20 @@ $('aiCoverSearch')?.addEventListener('click', searchGameCover);
 for (const eventName of ['input', 'change']) {
   $('gameForm').addEventListener(eventName, event => {
     if (['title', 'coverUrl'].includes(event.target.id) || event.target.name === 'platform') clearAiCoverSearch();
+    if (event.target.id === 'title' || event.target.name === 'platform') updateManualDuplicateWarning();
   });
 }
+$('manualDuplicateOpen')?.addEventListener('click', () => {
+  const match = findManualDuplicate(gameDraftValues());
+  if (gameDraft && !gameDraft.id && !gameDraft.pending && match) openModal(match.game);
+});
+$('manualDuplicateProceed')?.addEventListener('click', () => {
+  const match = findManualDuplicate(gameDraftValues());
+  if (!gameDraft || gameDraft.id || gameDraft.pending || !match) return;
+  gameDraft.duplicateAccepted = match.signature;
+  $('gameForm').requestSubmit();
+  if (gameDraft) delete gameDraft.duplicateAccepted;
+});
 $('title').addEventListener('input', () => {
   $('title').setCustomValidity('');
   updateCoverSearchLinks();
@@ -2065,6 +2139,27 @@ $('gameForm').onsubmit = async event => {
     notify('Lista platform przekracza limit 50 pozycji lub 400 znaków.',
       'The platform list exceeds 50 entries or 400 characters.');
     return;
+  }
+  if (!draft.id && $('manualDuplicateWarning') && possibleManualDuplicate(titleInput, selection)) {
+    if (!manualDuplicateMatcher) {
+      const submitted = JSON.stringify(gameDraftValues());
+      try { await loadManualDuplicateMatcher(); }
+      catch {
+        if (draft === gameDraft && generation === sessionGeneration && !logoutPending) {
+          notify('Nie udało się sprawdzić powtórzeń. Spróbuj zapisać ponownie.',
+            'Could not check for duplicates. Try saving again.');
+        }
+        return;
+      }
+      if (draft !== gameDraft || draft.pending || generation !== sessionGeneration || logoutPending ||
+          submitted !== JSON.stringify(gameDraftValues())) return;
+    }
+    const match = findManualDuplicate({ titleInput, selection });
+    if (match && draft.duplicateAccepted !== match.signature) {
+      showManualDuplicate(match);
+      $('manualDuplicateProceed').focus();
+      return;
+    }
   }
   if (aiCoverSearchRequest) clearAiCoverSearch();
   const mode = draft.id ? 'edit' : 'create';
@@ -2146,6 +2241,7 @@ function initializeUiLanguage() {
       uiLanguage = language;
       aiImportController?.refreshLanguage();
       duplicatesController?.refreshLanguage();
+      collectionActions?.refreshLanguage();
       try { localStorage.setItem(LANGUAGE_KEY, language); } catch {}
       document.documentElement?.setAttribute('lang', language);
       for (const selector of controls) selector.value = language;
@@ -2245,7 +2341,9 @@ function initializeDuplicates() {
       aiImportController?.close();
       closeAppMenu();
     },
-    onSaved: () => {}
+    onSaved: result => {
+      if (result?.undo) collectionActions?.offerUndo(result, 'Zapisano zmianę powtórzenia', 'Duplicate change saved', true);
+    }
   });
 }
 
@@ -2309,6 +2407,7 @@ initializeUiLanguage();
 initializeAppMenu();
 initializeLoginPresentation();
 initializeSessionPrivacy();
+if (typeof createCollectionActions === 'function') collectionActions = createCollectionActions();
 if (window.SavepointAiImport) initializeAiImport();
 if (window.SavepointDuplicates) initializeDuplicates();
 initialize();

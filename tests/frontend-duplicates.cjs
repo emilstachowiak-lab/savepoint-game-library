@@ -10,8 +10,9 @@ const { harness, deferred, flush } = require('./frontend-dom.cjs');
 const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'duplicates.js'), 'utf8');
 const game = (id, fields) => ({ id, title: `Synthetic ${id}`, platform: 'PC', edition: 'Fizyczne',
   coverUrl: '', status: 'W trakcie', createdAt: 1200000000000, ...fields });
-const left = game('left', { title: '<img src=x>', coverUrl: 'https://covers.example.test/left.jpg' });
-const right = game('right', { platform: 'PlayStation 2, PC', edition: 'Cyfrowe', coverUrl: 'https://covers.example.test/right.jpg' });
+const left = game('left', { title: '<img src=x>', coverUrl: 'https://covers.example.test/left.jpg', revision: 'a'.repeat(64) });
+const right = game('right', { platform: 'PlayStation 2, PC', edition: 'Cyfrowe',
+  coverUrl: 'https://covers.example.test/right.jpg', revision: 'b'.repeat(64) });
 const alternate = game('alternate');
 const pair = (first, second, ticket, recommendation = 'merge') => ({ left: first, right: second, ticket, recommendation });
 
@@ -171,7 +172,13 @@ async function run() {
     assert.equal(ui.query('.duplicates-limit').hidden, true);
     assert(ui.rows()[0].textContent.includes('<img src=x>'));
     assert(ui.rows()[0].textContent.includes('Inna niż w drugim wpisie'));
-    assert.equal(ui.query('img'), null, 'Titles are text and stored covers are not fetched');
+    const thumbnails = [...ui.rows()[0].querySelectorAll('img')];
+    assert.deepEqual(thumbnails.map(image => image.getAttribute('src')), [
+      'api/games.php?cover=left&v=' + left.revision, 'api/games.php?cover=right&v=' + right.revision,
+    ]);
+    assert(thumbnails.every(image => image.className === 'duplicates-thumbnail' && image.loading === 'lazy'
+      && image.referrerPolicy === 'no-referrer'));
+    assert.equal(ui.rows()[0].querySelectorAll('img').length, 2, 'The untrusted title remains text');
     assert.equal(ui.rows()[0].querySelector('.duplicates-actions > button').disabled, true);
 
     ui.choose(ui.rows()[0], 1, 0);
@@ -181,20 +188,59 @@ async function run() {
     assert(result.textContent.includes('Fizyczne i cyfrowe'));
     ui.switchLanguage();
     assert(result.textContent.includes('Physical and digital'));
+    const covers = ui.rows()[0].querySelector('.duplicates-cover-choice');
+    const [firstCover, secondCover] = covers.querySelectorAll('input');
+    assert.equal(covers.hidden, false);
+    assert.equal(secondCover.checked, true);
+    assert(covers.textContent.includes('Cover after merge'));
+    firstCover.checked = true;
+    ui.test.fire(firstCover, 'change');
     assert(ui.rows()[0].querySelector('.duplicates-confirmation > p').textContent.includes(left.title));
     ui.click(ui.rows()[0].querySelectorAll('.duplicates-confirmation button')[1]);
     await flush();
     assert.deepEqual(ui.calls.at(-1).body, { action: 'ai-duplicates-apply', ticket: 'first', mode: 'merge',
-      keepId: 'right', confirmed: true, delta: true });
+      keepId: 'right', coverId: 'left', confirmed: true, delta: true });
     assert.equal(ui.calls.at(-1).signal, undefined, 'Confirmed writes are not aborted on close');
-    ui.calls.at(-1).resolve({ game: right, deletedId: left.id });
+    const undo = { token: 'synthetic-undo' };
+    ui.calls.at(-1).resolve({ game: right, deletedId: left.id, undo });
     await flush();
     assert.equal(ui.rows().length, 1, 'Remove all proposals involving either changed record');
+    assert(thumbnails.every(image => image.getAttribute('src') === null));
     assert.equal(ui.saved[0].mode, 'merge');
+    assert.deepEqual(ui.saved[0].result.undo, undo);
     ui.controller.close();
     assert.equal(ui.test.document.activeElement, ui.button);
     assert.equal(ui.backdrop.textContent, '');
-    console.log('PASS: consent, safe comparison, localized merge preview and explicit confirmation');
+    console.log('PASS: same-origin thumbnails, explicit independent cover choice, localizations and undo receipt');
+  }
+  {
+    const ui = setup();
+    ui.controller.open();
+    const invalid = game('invalid id', { hasCover: true, revision: 'f'.repeat(64) });
+    await ui.scan([pair(left, right, 'dismiss'), pair(invalid, right, 'other')]);
+    const [row, other] = ui.rows();
+    const dismiss = row.querySelectorAll('.duplicates-actions > button')[2];
+    assert.equal(dismiss.textContent, 'To różne gry');
+    assert.equal(dismiss.disabled, false, 'Dismissing requires no choice of record to delete');
+    const images = [...row.querySelectorAll('img')];
+    assert.equal(other.querySelectorAll('img').length, 1, 'Invalid IDs never produce image requests');
+    ui.test.fire(images[0], 'error');
+    assert.equal(images[0].getAttribute('src'), null);
+    assert.equal(images[0].hidden, true);
+    ui.click(dismiss);
+    await flush();
+    assert.deepEqual(ui.calls.at(-1).body, { action: 'ai-duplicates-dismiss', ticket: 'dismiss' });
+    ui.calls.at(-1).resolve({ dismissed: true });
+    await flush();
+    assert.equal(ui.rows().length, 1);
+    assert.equal(ui.rows()[0], other);
+    assert.equal(ui.saved.length, 0, 'Dismissing performs no collection mutation');
+    assert.equal(images[1].getAttribute('src'), null);
+    const remaining = other.querySelector('img');
+    ui.logout();
+    assert.equal(remaining.getAttribute('src'), null);
+    assert.equal(ui.backdrop.textContent, '');
+    console.log('PASS: dismissing keeps both games and other reviews, and logout clears private thumbnails');
   }
   {
     const ui = setup();
@@ -219,6 +265,7 @@ async function run() {
     ui.controller.open();
     await ui.scan([pair(left, right, 'delete', 'delete')]);
     ui.choose(ui.rows()[0], 0, 1);
+    assert.equal(ui.rows()[0].querySelector('.duplicates-cover-choice').hidden, true);
     const buttons = ui.rows()[0].querySelectorAll('.duplicates-confirmation button');
     ui.click(buttons[0]);
     assert.equal(ui.calls.length, 1, 'Cancelling the preview must not write');

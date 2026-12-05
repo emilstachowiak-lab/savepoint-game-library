@@ -5,7 +5,8 @@ const MAX_REQUEST_BYTES = 65536;
 const SNAPSHOT_TIMEOUT_MS = 45000;
 const MAX_SNAPSHOT_RANGES = 4;
 const COLLECTION_WRITES = new Set([
-  'save', 'delete', 'replace', 'migrate', 'collection-upload-finish', 'collection-upload-commit', 'ai-add', 'ai-duplicates-apply'
+  'save', 'delete', 'replace', 'migrate', 'collection-upload-finish', 'collection-upload-commit',
+  'ai-add', 'ai-duplicates-apply', 'collection-bulk-edit', 'collection-undo'
 ]);
 const PENDING_LOGOUT_KEY = 'savepoint-logout-pending-v1';
 const FRESH_LOGIN_REQUIRED_KEY = 'savepoint-login-required-v1';
@@ -396,11 +397,25 @@ async function completeCollectionSnapshot(original, generation, deadline) {
 // A full games array replaces the snapshot. Delta replies upsert saved records
 // or remove deletedId. AI batch additions can include records from a replay.
 function applyCollectionReply(result, action) {
+  const invalidDelta = () => uiError('Serwer zwrócił niekompletną odpowiedź. Odśwież kolekcję.',
+    'The server returned an incomplete response. Reload the collection.');
   if (Array.isArray(result.games)) games = result.games;
-  else if (action === 'ai-add' && Array.isArray(result.addedGames)) {
+  else if (action === 'ai-add' && Array.isArray(result.addedGames)
+    || action === 'collection-undo' && Array.isArray(result.restoredGames) && result.restoredGames.length) {
     const byId = new Map(games.map(game => [game.id, game]));
-    for (const game of result.addedGames) byId.set(game.id, game);
+    for (const game of action === 'ai-add' ? result.addedGames : result.restoredGames) byId.set(game.id, game);
     games = [...byId.values()];
+  } else if (action === 'collection-bulk-edit' && Array.isArray(result.updatedGames) && result.updatedGames.length) {
+    const updated = new Map(result.updatedGames.map(game => [game.id, game]));
+    const next = games.map(game => {
+      const patch = updated.get(game.id);
+      if (!patch) return game;
+      updated.delete(game.id);
+      const { platform, edition, status, revision } = patch;
+      return { ...game, platform, edition, status, revision };
+    });
+    if (updated.size) throw invalidDelta();
+    games = next;
   } else if ((action === 'save' || action === 'delete' || action === 'ai-duplicates-apply')
       && (result.game || typeof result.deletedId === 'string')) {
     let next = games.filter(game => game.id !== result.deletedId);
@@ -410,8 +425,7 @@ function applyCollectionReply(result, action) {
     }
     games = next;
   } else {
-    throw uiError('Serwer zwrócił niekompletną odpowiedź. Odśwież kolekcję.',
-      'The server returned an incomplete response. Reload the collection.');
+    throw invalidDelta();
   }
   if (authenticated && !privacySuspended && !$('appShell').hidden) render();
 }

@@ -3,12 +3,12 @@ import { getSession } from './auth.mjs';
 import { insertGames, listGames, normalizeGame } from './collection.mjs';
 import { admit, enabled, platforms, recognize } from './gemini.mjs';
 import { suggestCovers } from './catalogues.mjs';
-import { applyDuplicate, scanDuplicates } from './ai-duplicates.mjs';
+import { applyDuplicate, dismissDuplicate, scanDuplicates } from './ai-duplicates.mjs';
 import { imageInfo } from './images.mjs';
 import { aiLargeChunkFormat, claimPhoto, finishPhoto, releasePhoto, uploadAppend, uploadCancel, uploadStart } from './uploads.mjs';
 
 export const aiActions = new Set(['ai-status', 'ai-upload-start', 'ai-upload-chunk', 'ai-upload-cancel', 'ai-recognize',
-  'ai-add', 'ai-cover-search', 'ai-duplicates-scan', 'ai-duplicates-apply']);
+  'ai-add', 'ai-cover-search', 'ai-duplicates-scan', 'ai-duplicates-apply', 'ai-duplicates-dismiss']);
 
 async function sameSession(db, request, session) {
   const current = await getSession(db, request);
@@ -61,6 +61,7 @@ export async function aiAction(db, env, request, session, action, body) {
   const configured = enabled(env);
   if (action === 'ai-status') return { available: configured };
   if (action === 'ai-duplicates-apply') return applyDuplicate(db, session, body);
+  if (action === 'ai-duplicates-dismiss') return dismissDuplicate(db, session, body);
   if (!configured && action !== 'ai-duplicates-scan') {
     fail(503, action === 'ai-cover-search' ? 'ai_cover_search_unavailable' : 'ai_not_configured');
   }
