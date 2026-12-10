@@ -2,6 +2,7 @@
 // Imported collections and the page's controls use this shared transport.
 const API_URL = 'api/games.php';
 const MAX_REQUEST_BYTES = 65536;
+const MAX_BULK_EDIT_BYTES = 2000000;
 const SNAPSHOT_TIMEOUT_MS = 45000;
 const MAX_SNAPSHOT_RANGES = 4;
 const COLLECTION_WRITES = new Set([
@@ -483,10 +484,14 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
   const requestBody = body ? JSON.stringify(body) : undefined;
   const rowGroup = action === 'collection-upload-group';
   const largeAiChunk = action === 'ai-upload-chunk' && options.largeAiChunk === true;
-  const uploadFormat = rowGroup ? 'rows' : largeAiChunk ? 'ai-large-chunk' : null;
-  if (requestBody && new TextEncoder().encode(requestBody).byteLength > (uploadFormat ? 196608 : MAX_REQUEST_BYTES)) {
+  const bulkEdit = action === 'collection-bulk-edit';
+  const uploadFormat = rowGroup ? 'rows' : largeAiChunk ? 'ai-large-chunk' : bulkEdit ? 'bulk-edit' : null;
+  const requestLimit = bulkEdit ? MAX_BULK_EDIT_BYTES : uploadFormat ? 196608 : MAX_REQUEST_BYTES;
+  if (requestBody && new TextEncoder().encode(requestBody).byteLength > requestLimit) {
     if (rowGroup) throw uiError('Wpis kolekcji jest za duży.', 'A collection entry is too large.');
     if (largeAiChunk) throw uiError('Fragment zdjęcia jest za duży.', 'A photo chunk is too large.');
+    if (bulkEdit) throw uiError('Zbyt duże zaznaczenie do zapisania naraz. Wybierz mniej gier.',
+      'The selection is too large to save at once. Select fewer games.');
     throw uiError('Dane żądania przekraczają limit 64 KiB.', 'The request exceeds the 64 KiB limit.');
   }
 

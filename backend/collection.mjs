@@ -205,13 +205,16 @@ export async function deleteGame(db, session, body, snapshot = () => readFullCol
 const bulkStatuses = new Set(['Do ogrania', 'W trakcie', 'Ograna']);
 const bulkEditions = new Set(['Fizyczne', 'Cyfrowe', 'Fizyczne i cyfrowe']);
 const bulkFields = 'games.id, games.platform, games.edition, games.status, games.revision';
-const bulkRefs = `FROM json_each(?) AS refs JOIN games ON games.id = json_extract(refs.value, '$[0]') COLLATE BINARY`;
+const bulkId = "json_extract(refs.value, '$[0]')";
+// Match the primary key index before checking that the submitted ID has exactly the stored case.
+const bulkRefs = `FROM json_each(?) AS refs JOIN games
+  ON games.id = ${bulkId} COLLATE NOCASE AND games.id = ${bulkId} COLLATE BINARY`;
 const bulkRev = "games.revision = json_extract(refs.value, '$[1]')";
 
 export async function bulkEditGames(db, session, body, snapshot = () => readFullCollection(db)) {
   const invalid = () => fail(422, 'collection_bulk_invalid');
   const { games, status, edition } = body;
-  if (body.confirmed !== true || !Array.isArray(games) || !games.length || games.length > 100) invalid();
+  if (body.confirmed !== true || !Array.isArray(games) || !games.length) invalid();
   if (status !== undefined && !bulkStatuses.has(status) || edition !== undefined && !bulkEditions.has(edition)
     || Object.hasOwn(body, 'platform')) invalid();
   if (status === undefined && edition === undefined) invalid();
@@ -227,7 +230,7 @@ export async function bulkEditGames(db, session, body, snapshot = () => readFull
     )
     UPDATE games SET edition = COALESCE(?2, games.edition), status = COALESCE(?3, games.status),
       revision = lower(hex(randomblob(32))) FROM selected
-    WHERE games.id = selected.id COLLATE BINARY
+    WHERE games.id = selected.id COLLATE NOCASE
       AND (games.edition <> COALESCE(?2, games.edition) OR games.status <> COALESCE(?3, games.status))`,
   refs, edition ?? null, status ?? null);
   try {

@@ -7,9 +7,12 @@ import { aiLargeChunkFormat } from './uploads.mjs';
 
 const requestLimit = 65536;
 const uploadGroupLimit = 196608;
-const uploadActionsByFormat = new Map([
-  ['rows', 'collection-upload-group'],
-  [aiLargeChunkFormat, 'ai-upload-chunk'],
+// Bulk edits bind the game references as a JSON string in D1, which limits strings to 2 MB.
+const bulkEditRequestLimit = 2000000;
+const largeRequestsByFormat = new Map([
+  ['rows', { action: 'collection-upload-group', limit: uploadGroupLimit }],
+  [aiLargeChunkFormat, { action: 'ai-upload-chunk', limit: uploadGroupLimit }],
+  ['bulk-edit', { action: 'collection-bulk-edit', limit: bulkEditRequestLimit }],
 ]);
 const coverActions = new Set(['backup-cover', 'backup-cover-status']);
 const collectionActions = new Set(['save', 'delete', 'migrate', 'replace', 'collection-upload-start',
@@ -20,12 +23,12 @@ async function postBody(request) {
   if ((request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
     fail(415, 'json_required');
   }
-  const uploadAction = uploadActionsByFormat.get(request.headers.get('X-Savepoint-Upload-Format'));
-  const limit = uploadAction ? uploadGroupLimit : requestLimit;
+  const format = largeRequestsByFormat.get(request.headers.get('X-Savepoint-Upload-Format'));
+  const limit = format?.limit ?? requestLimit;
   if (Number(request.headers.get('Content-Length')) > limit) fail(413, 'request_too_large');
   const bytes = await readBounded(request.body, limit);
   const body = parseJson(bytes, 'invalid_request_data', object);
-  if (bytes.byteLength > requestLimit && body.action !== uploadAction) fail(413, 'request_too_large');
+  if (bytes.byteLength > requestLimit && body.action !== format?.action) fail(413, 'request_too_large');
   return body;
 }
 
