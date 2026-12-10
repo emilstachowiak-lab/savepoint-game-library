@@ -15,7 +15,7 @@ html[data-theme="3d"] #xmbBackground {
   display: none;
 }
 
-html[data-theme="3d"] :is(#appShell, #authScreen, #modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) {
+html[data-theme="3d"] :is(#appShell, #authScreen, .modal-backdrop, #collectionUndo, #toast) {
   --panel: #271d2b;
   --panel2: #33263a;
   --line: #493750;
@@ -63,7 +63,8 @@ html[data-theme="3d"] #appShell :is(.brand em, .eyebrow, .stat-label, .stat-labe
   color: var(--muted);
 }
 
-html[data-theme="3d"] #appShell :is(.app-menu-toggle, .local-badge, .hero-actions .secondary, .hero-actions .primary, .empty .primary),
+html[data-theme="3d"] #appShell :is(.app-menu-toggle, .local-badge, .primary, .secondary),
+html[data-theme="3d"] #collectionUndo .secondary,
 html[data-theme="3d"] #appMenu #staticBackgroundColorReset {
   border-color: #514057;
   border-radius: 8px;
@@ -73,19 +74,20 @@ html[data-theme="3d"] #appMenu #staticBackgroundColorReset {
   text-shadow: none;
 }
 
-html[data-theme="3d"] #appShell :is(.hero-actions .primary, .empty .primary) {
+html[data-theme="3d"] #appShell .primary {
   border-color: #a46076;
   background: #713449;
   font-weight: 650;
 }
 
-html[data-theme="3d"] #appShell :is(.app-menu-toggle, .hero-actions button, .empty .primary):hover:not(:disabled),
+html[data-theme="3d"] #appShell :is(.app-menu-toggle, .primary, .secondary):hover:not(:disabled),
+html[data-theme="3d"] #collectionUndo .secondary:hover:not(:disabled),
 html[data-theme="3d"] #appMenu #staticBackgroundColorReset:hover:not(:disabled) {
   border-color: #ae7c96;
   background: #54384e;
 }
 
-html[data-theme="3d"] #appShell :is(button, input, select, summary, a):focus-visible {
+html[data-theme="3d"] :is(#appShell, #collectionUndo) :is(button, input, select, summary, a):focus-visible {
   outline-color: #ffd2c7;
 }
 
@@ -185,7 +187,7 @@ html[data-theme="3d"] #appShell .toolbar {
   box-shadow: none;
 }
 
-html[data-theme="3d"] #appShell :is(.toolbar input, .toolbar select, #appMenu select) {
+html[data-theme="3d"] #appShell :is(.toolbar input, .toolbar select, #appMenu select, .bulk-fields select) {
   border: 1px solid #594460;
   border-radius: 6px;
   background: #1a141f;
@@ -194,7 +196,7 @@ html[data-theme="3d"] #appShell :is(.toolbar input, .toolbar select, #appMenu se
   color-scheme: dark;
 }
 
-html[data-theme="3d"] #appShell :is(.toolbar select, #appMenu select) option {
+html[data-theme="3d"] #appShell :is(.toolbar select, #appMenu select, .bulk-fields select) option {
   background: #231a28;
   color: var(--text);
 }
@@ -676,12 +678,12 @@ html[data-theme="3d"] #authScreen {
     var(--three-d-backdrop, #141119);
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) {
+html[data-theme="3d"] .modal-backdrop {
   background: #100a17c9;
 }
 
 html[data-theme="3d"] #authScreen .auth-card,
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .modal {
+html[data-theme="3d"] .modal-backdrop .modal {
   border-color: #65506a;
   border-radius: 15px;
   background: #211824;
@@ -746,7 +748,7 @@ html[data-theme="3d"] #authScreen .auth-password-toggle:hover {
   color: var(--text);
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) :is(.primary, .secondary, .close, .danger) {
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop) :is(.primary, .secondary, .close, .danger) {
   border-color: #826481;
   border-radius: 8px;
   background: #33263a;
@@ -755,32 +757,32 @@ html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop, #dupli
   text-shadow: none;
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .primary {
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop) .primary {
   border-color: #c68298;
   background: #713449;
   font-weight: 650;
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop)
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop)
   :is(.primary, .secondary, .close, .danger):hover:not(:disabled) {
   background: #54384e;
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .primary:hover:not(:disabled) {
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop) .primary:hover:not(:disabled) {
   background: #92475f;
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .danger {
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop) .danger {
   border-color: #ad6d83;
   color: #ffc2d1;
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop)
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop)
   :is(button, input, select, a):focus-visible {
   outline-color: #ffd2c7;
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop)
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop)
   :is(.auth-field input, .auth-language select, .field input:not([type="checkbox"]), .field select, .ai-import-field input, .ai-import-field select) {
   border-color: #826481;
   border-radius: 6px;
@@ -789,34 +791,34 @@ html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop)
   color: var(--text);
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop)
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop)
   :is(.auth-field input, .field input, .ai-import-field input)::placeholder {
   color: #c0a8bc;
   opacity: 1;
 }
 
-html[data-theme="3d"] :is(#authScreen, #modalBackdrop, #aiImportBackdrop) select option {
+html[data-theme="3d"] :is(#authScreen, .modal-backdrop) select option {
   background: #231a28;
   color: var(--text);
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) :is(.modal-head, .form-actions) {
+html[data-theme="3d"] .modal-backdrop :is(.modal-head, .form-actions) {
   border-color: var(--line);
   background: #2b2030;
   box-shadow: none;
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .modal h2 {
+html[data-theme="3d"] .modal-backdrop .modal h2 {
   color: var(--text);
   font-weight: 650;
   text-shadow: none;
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .modal-sub {
+html[data-theme="3d"] .modal-backdrop .modal-sub {
   color: var(--muted);
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) .modal-heading > .ui-icon {
+html[data-theme="3d"] .modal-backdrop .modal-heading > .ui-icon {
   color: #f2b9cf;
 }
 
@@ -887,7 +889,7 @@ html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop) .platform-option:ha
   box-shadow: inset 0 0 0 1px #ac7898;
 }
 
-html[data-theme="3d"] :is(#modalBackdrop, #aiImportBackdrop, #duplicatesBackdrop) :is(input[type="checkbox"], input[type="radio"]) {
+html[data-theme="3d"] :is(.modal-backdrop, .bulk-current-game) :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: #ed9fbd;
 }
 
@@ -951,6 +953,20 @@ html[data-theme="3d"] #duplicatesBackdrop .duplicates-error {
   color: #ffc2d1;
 }
 
+html[data-theme="3d"] .delete-modal :is(.delete-platforms, .delete-note) {
+  color: var(--muted);
+}
+
+html[data-theme="3d"] .delete-modal .delete-body > .ui-icon {
+  color: var(--orange);
+}
+
+html[data-theme="3d"] #toast {
+  border-color: #65506a;
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: 0 4px 14px #09060bb3;
+}
 
 /* Animated scenes share one decoration layer. Native 3D surfaces stay
    untouched until the requested renderer is available. */
