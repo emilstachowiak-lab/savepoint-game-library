@@ -169,7 +169,9 @@ async function main(){
   const second={...first,id:'bulk-second',revision:'b'.repeat(64),title:'Bulk second'};
   const other={...first,id:'bulk-other',revision:'c'.repeat(64),title:'Different game'};
   test.seed([first,second,other]);test.context.render();
-  const {bulkToggle,bulkStatus,bulkEdition,bulkEditForm,bulkEditor,bulkFeedback,bulkConfirm}=test.nodes;
+  const {bulkToggle,bulkStatus,bulkEdition,bulkEditForm,bulkEditor,bulkFeedback,bulkConfirm,bulkSelectFiltered}=test.nodes;
+  assert.equal(bulkSelectFiltered.textContent,'Zaznacz wyszukiwane');
+  assert.equal(bulkSelectFiltered.getAttribute('data-en'),'Select matching games');
   assert.deepEqual(Array.from(bulkEditForm.querySelectorAll('select, input'),field=>field.id),['bulkStatus','bulkEdition']);
   assert.deepEqual(Array.from(bulkEditForm.querySelectorAll('button')), [bulkConfirm]);
   assert.equal(bulkConfirm.getAttribute('type'),'submit');
@@ -177,7 +179,7 @@ async function main(){
   assert.equal(bulkConfirm.disabled,true);
   test.fire(bulkToggle,'click');assert.equal(bulkEditor.hidden,false);
   test.nodes.search.value='Bulk ';test.fire(test.nodes.search,'input');
-  test.fire(test.nodes.bulkSelectFiltered,'click');
+  test.fire(bulkSelectFiltered,'click');
   test.nodes.search.value='';test.fire(test.nodes.search,'input');
   const choices=test.queryAll('#grid input[data-bulk-game]');
   assert.deepEqual(choices.filter(input=>input.checked).map(input=>input.dataset.bulkGame),[first.id,second.id]);
@@ -203,11 +205,47 @@ async function main(){
   assert.equal(stored[0].edition,'Cyfrowe');assert.equal(stored[1].edition,second.edition);
   assert.equal(stored[0].platform,first.platform);assert.equal(stored[1].platform,second.platform);
   assert.equal(test.queryAll('#grid input[data-bulk-game]').some(input=>!input.parentElement.hidden),false);
-  test.seed(Array.from({length:101},(_,index)=>({...first,id:`bulk-limit-${index}`})));test.context.render();
-  test.fire(bulkToggle,'click');test.fire(test.nodes.bulkSelectFiltered,'click');
-  assert.match(bulkFeedback.textContent,/100/);assert.match(test.nodes.bulkSelectionCount.textContent,/Zaznaczono 0/);
+  console.log('PASS: selecting matching games respects search and bulk edits preserve unselected games and fields');
+ }
+ {
+  const test=harness();
+  const collection=Array.from({length:101},(_,index)=>({...game,id:`bulk-game-${index}`,revision:'a'.repeat(64)}));
+  const {search,bulkToggle,bulkSelectFiltered,bulkSelectAll,bulkClear,bulkSelectionCount,bulkStatus,bulkEditForm}=test.nodes;
+  test.seed(collection);test.context.render();
+  assert.equal(bulkSelectAll.getAttribute('type'),'button');
+  assert.equal(bulkSelectAll.textContent,'Zaznacz wszystkie gry');
+  assert.equal(bulkSelectAll.getAttribute('data-en'),'Select all games');
+  test.fire(bulkToggle,'click');
+  search.value='No matching titles';test.fire(search,'input');
+  assert.equal(bulkSelectFiltered.disabled,true);
+  assert.equal(bulkSelectAll.disabled,false);
+  test.fire(bulkSelectAll,'click');
+  assert.match(bulkSelectionCount.textContent,/Zaznaczono 101/);
+  test.fire(bulkClear,'click');
+  assert.match(bulkSelectionCount.textContent,/Zaznaczono 0/);
+
+  search.value='';test.fire(search,'input');
+  test.fire(bulkSelectFiltered,'click');
+  const choices=test.queryAll('#grid input[data-bulk-game]');
+  assert.equal(choices.filter(input=>input.checked).length,101);
+  const last=choices.at(-1);
+  last.checked=false;test.fire(last,'change');
+  last.checked=true;test.fire(last,'change');
+  assert.equal(last.checked,true);
+  assert.equal(test.requests.length,0);
+
+  bulkStatus.value='Ograna';test.fire(bulkStatus,'change');
+  test.fire(bulkEditForm,'submit');await flush();
   assert.equal(test.requests.length,1);
-  console.log('PASS: bulk edits save status and edition in one submit while preserving platform, selection rules, and the cap');
+  assert.equal(test.requests[0].options.headers['X-Savepoint-Upload-Format'],'bulk-edit');
+  assert.deepEqual(JSON.parse(test.requests[0].options.body),{action:'collection-bulk-edit',
+   games:collection.map(({id,revision})=>[id,revision]),confirmed:true,delta:true,status:'Ograna'});
+  const updatedGames=collection.map(({id,platform,edition})=>({id,platform,edition,revision:'b'.repeat(64),status:'Ograna'}));
+  test.respond(0,200,{ok:true,updatedGames});
+  await flush();
+  assert.equal(test.nodes.bulkEditor.hidden,true);
+  assert.equal(vm.runInContext("games.filter(game=>game.status==='Ograna').length",test.context),101);
+  console.log('PASS: all games can be selected despite empty search results and over 100 games can be saved in one operation');
  }
  {
   const clock={wall:1_800_000_000_000,mono:0};

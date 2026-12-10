@@ -1,7 +1,7 @@
 export const messages = {
   "collection_bulk_invalid": {
-    "pl": "Wybierz od 1 do 100 różnych gier i potwierdź poprawne zmiany.",
-    "en": "Select 1 to 100 different games and confirm valid changes."
+    "pl": "Zaznacz co najmniej jedną grę i potwierdź poprawne zmiany.",
+    "en": "Select at least one game and confirm valid changes."
   },
   "collection_undo_invalid": {
     "pl": "Nie można odczytać potwierdzenia cofnięcia.",

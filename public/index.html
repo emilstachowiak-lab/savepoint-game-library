@@ -610,7 +610,8 @@ SOFTWARE.
           <section class="bulk-editor" id="bulkEditor" aria-label="Edycja zbiorcza" data-en-aria-label="Bulk edit" hidden>
             <div class="bulk-selection-tools">
               <span id="bulkSelectionCount" role="status" aria-live="polite"></span>
-              <button type="button" class="secondary" id="bulkSelectFiltered" data-en="Select filtered games">Zaznacz gry z wyników</button>
+              <button type="button" class="secondary" id="bulkSelectFiltered" data-en="Select matching games">Zaznacz wyszukiwane</button>
+              <button type="button" class="secondary" id="bulkSelectAll" data-en="Select all games">Zaznacz wszystkie gry</button>
               <button type="button" class="secondary" id="bulkClear" data-en="Clear selection">Wyczyść wybór</button>
             </div>
             <label class="bulk-current-game" id="bulkCurrentGame" hidden>
@@ -1006,9 +1007,9 @@ SOFTWARE.
     <!-- Deferred scripts run in document order. Load the renderer, session,
          and transfer helpers before app.js attaches controls and opens the session. -->
     <script src="aero-background.js?v=20261122-readability" defer></script>
-    <script src="session-api.js?v=20261204-1" defer></script>
+    <script src="session-api.js?v=20261210-1" defer></script>
     <script src="collection-transfer.js?v=20261204-1" defer></script>
-    <script src="collection-actions.js?v=20261205-2" defer></script>
+    <script src="collection-actions.js?v=20261210-1" defer></script>
     <script src="app.js?v=20261204-1" defer></script>
   </body>
 </html>

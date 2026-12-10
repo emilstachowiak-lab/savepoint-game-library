@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { collectionAction, importRows, listGamePage, listGames, saveGame } from '../backend/collection.mjs';
-import { now } from '../backend/http.mjs';
+import { now, sha256 } from '../backend/http.mjs';
 import { collectionStageBytes } from '../backend/uploads.mjs';
+import { onRequest } from '../backend/worker.mjs';
 import { d1Fixture } from './sqlite-d1.mjs';
 
 const { db, sqlite } = d1Fixture();
@@ -80,6 +81,64 @@ const call = (action, body) => collectionAction(db, session, action, body, () =>
   assert.deepEqual((await listGames(editsDb)).map(game => game.id), ['original']);
   edits.close();
   console.log('PASS: deletion can be undone briefly, with session isolation and safe retries.');
+}
+
+{
+  const { db: bulkDb, sqlite: bulkSqlite } = d1Fixture();
+  const origin = 'https://savepoint.example';
+  const cookie = 'b'.repeat(64);
+  bulkSqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)')
+    .run(await sha256(cookie), now(), now());
+  const revision = 'a'.repeat(64);
+  const selection = Array.from({ length: 10_000 }, (_, index) => [
+    'bulk-' + String(index).padStart(31, '0'), revision,
+  ]);
+  const insert = bulkSqlite.prepare(`INSERT INTO games(id, title, platform, edition, status, created_at, revision)
+    VALUES (?, 'Example game', 'PC', 'Fizyczne', 'Do ogrania', 1, ?)`);
+  bulkSqlite.exec('BEGIN');
+  for (const reference of selection) insert.run(...reference);
+  insert.run('unselected', revision);
+  bulkSqlite.exec('COMMIT');
+
+  const confirmedEdit = {
+    action: 'collection-bulk-edit', games: selection, confirmed: true, delta: true, edition: 'Cyfrowe', status: 'Ograna',
+  };
+  const post = (body, format = 'bulk-edit') => onRequest({
+    request: new Request(origin + '/api/games.php', { method: 'POST', headers: {
+      Origin: origin,
+      'Content-Type': 'application/json',
+      Cookie: 'savepoint_cf_session_v1=' + cookie,
+      ...(format ? { 'X-Savepoint-Upload-Format': format } : {}),
+    }, body: JSON.stringify(body) }),
+    env: {
+      DB: bulkDb, APP_USERNAME: 'fixture-user', APP_PASSWORD_SALT: 'c'.repeat(48), APP_PASSWORD_HASH: 'd'.repeat(64),
+    },
+  });
+  assert(Buffer.byteLength(JSON.stringify(confirmedEdit)) > 1_000_000);
+  assert.equal((await post(confirmedEdit, null)).status, 413, 'The usual JSON request limit still applies without the format');
+  const oversizedSave = { action: 'save', delta: true, game: original, padding: 'x'.repeat(65_536) };
+  assert.equal((await post(oversizedSave)).status, 413, 'The bulk format cannot raise another action’s limit');
+
+  const [lastId] = selection.at(-1);
+  for (const mismatched of [[lastId, 'f'.repeat(64)], [lastId.toUpperCase(), revision]]) {
+    const response = await post({ ...confirmedEdit, games: [...selection.slice(0, -1), mismatched] });
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, 'collection_conflict');
+    const { count } = bulkSqlite.prepare(`SELECT count(*) AS count FROM games
+      WHERE status <> 'Do ogrania' OR edition <> 'Fizyczne' OR revision <> ?`).get(revision);
+    assert.equal(count, 0, 'One mismatched reference must roll back the entire edit');
+  }
+
+  const response = await post(confirmedEdit);
+  assert.equal(response.status, 200);
+  const { updatedGames } = await response.json();
+  assert.deepEqual(updatedGames.map(game => game.id), selection.map(([id]) => id));
+  assert(updatedGames.every(game => game.edition === 'Cyfrowe' && game.status === 'Ograna' &&
+    game.platform === 'PC' && game.revision !== revision));
+  assert.equal(bulkSqlite.prepare("SELECT count(*) AS count FROM games WHERE status = 'Ograna'").get().count, selection.length);
+  assert.equal(bulkSqlite.prepare("SELECT revision FROM games WHERE id = 'unselected'").get().revision, revision);
+  bulkSqlite.close();
+  console.log('PASS: 10,000 selected games can be edited atomically through the authenticated API.');
 }
 
 const start = (uploadId, size, extra = {}) => call('collection-upload-start', { format: 'rows', mode: 'replace', uploadId, size, ...extra });

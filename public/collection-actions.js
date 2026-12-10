@@ -7,7 +7,6 @@ function createCollectionActions() {
   const undoBanner = $('collectionUndo');
   if (!toggle || !editor || !form || !feedback || !undoBanner) return null;
 
-  const limit = 100;
   const selection = new Map();
   let filtered = [];
   let selecting = false;
@@ -53,11 +52,11 @@ function createCollectionActions() {
     toggle.disabled = saving || (!games.length && !selecting);
     editor.hidden = !selecting;
     $('bulkSelectFiltered').disabled = saving || !filtered.length;
+    $('bulkSelectAll').disabled = saving || !games.length;
     $('bulkClear').disabled = saving || !selection.size;
     $('bulkFields').disabled = saving || !selection.size;
     $('bulkConfirm').disabled = saving || !selection.size || !($('bulkStatus').value || $('bulkEdition').value);
-    setUiText($('bulkSelectionCount'), `Zaznaczono ${selection.size} z maks. ${limit} gier`,
-      `${selection.size} selected, up to ${limit} games`);
+    setUiText($('bulkSelectionCount'), `Zaznaczono ${selection.size}`, `${selection.size} selected`);
   }
 
   function setEntries(entries) {
@@ -88,9 +87,8 @@ function createCollectionActions() {
     if (!control.checked) selection.delete(id);
     else {
       const game = games.find(item => item.id === id);
-      if (selection.size >= limit || !game?.revision) {
+      if (!game?.revision) {
         control.checked = false;
-        bulkMessage('Możesz zaznaczyć najwyżej 100 aktualnych wpisów.', 'You can select up to 100 current entries.');
         return;
       }
       selection.set(id, game.revision);
@@ -108,16 +106,11 @@ function createCollectionActions() {
     selectionChanged();
   }
 
-  function selectFiltered() {
+  function selectGames(entries) {
     if (!selecting || saving || !privateViewUsable()) return;
-    const additions = filtered.map(({ game }) => game)
-      .filter(game => game.revision && !selection.has(game.id));
-    if (selection.size + additions.length > limit) {
-      bulkMessage('Zawęź filtry lub zaznacz gry pojedynczo. Limit to 100 wpisów.',
-        'Narrow the filters or select games individually. The limit is 100 entries.');
-      return;
+    for (const game of entries) {
+      if (game.revision && !selection.has(game.id)) selection.set(game.id, game.revision);
     }
-    for (const game of additions) selection.set(game.id, game.revision);
     selectionChanged();
   }
 
@@ -238,7 +231,8 @@ function createCollectionActions() {
   }
 
   toggle.addEventListener('click', enterOrLeave);
-  $('bulkSelectFiltered').addEventListener('click', selectFiltered);
+  $('bulkSelectFiltered').addEventListener('click', () => selectGames(filtered.map(({ game }) => game)));
+  $('bulkSelectAll').addEventListener('click', () => selectGames(games));
   $('bulkClear').addEventListener('click', () => { selection.clear(); selectionChanged(); });
   $('grid').addEventListener('change', event => updateSelection(event.target));
   $('bulkCurrentCheckbox').addEventListener('change', event => updateSelection(event.target));
