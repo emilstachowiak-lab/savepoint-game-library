@@ -7,17 +7,18 @@ import { aiLargeChunkFormat } from './uploads.mjs';
 
 const requestLimit = 65536;
 const uploadGroupLimit = 196608;
-// Bulk edits bind the game references as a JSON string in D1, which limits strings to 2 MB.
-const bulkEditRequestLimit = 2000000;
+// Bulk changes bind the game references as a JSON string in D1, which limits strings to 2 MB.
+const bulkRequestLimit = 2000000;
 const largeRequestsByFormat = new Map([
   ['rows', { action: 'collection-upload-group', limit: uploadGroupLimit }],
   [aiLargeChunkFormat, { action: 'ai-upload-chunk', limit: uploadGroupLimit }],
-  ['bulk-edit', { action: 'collection-bulk-edit', limit: bulkEditRequestLimit }],
+  ['bulk-edit', { action: 'collection-bulk-edit', limit: bulkRequestLimit }],
+  ['bulk-delete', { action: 'collection-bulk-delete', limit: bulkRequestLimit }],
 ]);
 const coverActions = new Set(['backup-cover', 'backup-cover-status']);
 const collectionActions = new Set(['save', 'delete', 'migrate', 'replace', 'collection-upload-start',
   'collection-upload-chunk', 'collection-upload-group', 'collection-upload-cancel', 'collection-upload-finish', 'collection-upload-commit',
-  'collection-bulk-edit', 'collection-undo']);
+  'collection-bulk-edit', 'collection-bulk-delete', 'collection-undo']);
 
 async function postBody(request) {
   if ((request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {

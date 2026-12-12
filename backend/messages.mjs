@@ -1,4 +1,8 @@
 export const messages = {
+  "collection_bulk_delete_invalid": {
+    "pl": "Zaznacz co najmniej jedną grę i potwierdź usunięcie.",
+    "en": "Select at least one game and confirm deletion."
+  },
   "collection_bulk_invalid": {
     "pl": "Zaznacz co najmniej jedną grę i potwierdź poprawne zmiany.",
     "en": "Select at least one game and confirm valid changes."
