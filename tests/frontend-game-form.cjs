@@ -248,6 +248,62 @@ async function main(){
   console.log('PASS: all games can be selected despite empty search results and over 100 games can be saved in one operation');
  }
  {
+  const test = harness();
+  const first = {...game,id:'bulk-delete-first',title:'Alpha visible',revision:'a'.repeat(64)};
+  const second = {...game,id:'bulk-delete-second',title:'Alpha filtered out',revision:'b'.repeat(64)};
+  const kept = {...game,id:'bulk-delete-kept',title:'Beta visible',revision:'c'.repeat(64)};
+  const keptHidden = {...game,id:'bulk-delete-kept-hidden',title:'Beta filtered out',revision:'d'.repeat(64)};
+  const {search,bulkToggle,bulkSelectFiltered,bulkDelete,bulkSelectionCount,deleteModalBackdrop,
+   deleteCancelButton,deleteConfirmButton,bulkDeleteDialogDescription,bulkDeleteDialogCount} = test.nodes;
+  const savedIds = () => Array.from(vm.runInContext('games',test.context),item=>item.id);
+  const initialIds = [first.id,second.id,kept.id,keptHidden.id];
+  test.seed([first,second,kept,keptHidden]);test.context.render();
+  test.fire(bulkToggle,'click');
+  assert.equal(bulkDelete.getAttribute('type'),'button');
+  assert.equal(bulkDelete.disabled,true);
+  search.value='Alpha';test.fire(search,'input');test.fire(bulkSelectFiltered,'click');
+  search.value='visible';test.fire(search,'input');
+  assert.equal(bulkDelete.disabled,false);
+  assert.deepEqual(test.queryAll('#grid input[data-bulk-game]').map(input=>[input.dataset.bulkGame,input.checked]),
+   [[first.id,true],[kept.id,false]]);
+
+  bulkDelete.focus();test.fire(bulkDelete,'click');
+  assert(deleteModalBackdrop.classList.contains('open'));
+  assert.equal(isVisible(bulkDeleteDialogDescription),true);
+  assert.match(deleteModalBackdrop.querySelector('[role="alertdialog"]').getAttribute('aria-describedby'),/\bbulkDeleteDialogDescription\b/);
+  assert.match(bulkDeleteDialogCount.textContent,/\b2\b/,'Confirmation counts selected games outside the current filter');
+  assert.equal(test.document.activeElement,deleteCancelButton);
+  assert.equal(test.requests.length,0,'Opening the confirmation must not delete games');
+  test.fire(deleteCancelButton,'click');await flush();
+  assert.equal(deleteModalBackdrop.classList.contains('open'),false);
+  assert.equal(test.document.activeElement,bulkDelete);
+  assert.match(bulkSelectionCount.textContent,/Zaznaczono 2/);
+  assert.deepEqual(savedIds(),initialIds);
+
+  test.fire(bulkDelete,'click');
+  test.events.keydown({key:'Escape',preventDefault(){}});await flush();
+  assert.equal(deleteModalBackdrop.classList.contains('open'),false);
+  assert.equal(test.requests.length,0,'Cancel and Escape must send no deletion request');
+  assert.deepEqual(savedIds(),initialIds);
+
+  test.fire(bulkDelete,'click');
+  test.fire(deleteConfirmButton,'click');test.fire(deleteConfirmButton,'click');await flush();
+  assert.equal(test.requests.length,1);
+  const request = test.requests[0];
+  assert.equal(request.options.method,'POST');
+  assert.equal(request.options.headers['X-Savepoint-Upload-Format'],'bulk-delete');
+  assert.deepEqual(JSON.parse(request.options.body),{action:'collection-bulk-delete',
+   games:[[first.id,first.revision],[second.id,second.revision]],confirmed:true,delta:true});
+  assert.deepEqual(savedIds(),initialIds,'Local games change only after a successful response');
+  test.respond(0,200,{ok:true,deletedIds:[first.id,second.id]});await flush();
+  assert.equal(deleteModalBackdrop.classList.contains('open'),false);
+  assert.equal(bulkDelete.disabled,true);
+  assert.deepEqual(savedIds(),[kept.id,keptHidden.id]);
+  assert.match(test.nodes.grid.textContent,/Beta visible/);
+  assert.doesNotMatch(test.nodes.grid.textContent,/Alpha visible/);
+  console.log('PASS: bulk deletion counts hidden selections, requires explicit confirmation, and removes only selected games');
+ }
+ {
   const clock={wall:1_800_000_000_000,mono:0};
   const test=harness({clock});const deleted={...game,revision:'e'.repeat(64)};
   test.seed([deleted]);test.context.render();

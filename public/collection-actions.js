@@ -2,6 +2,7 @@
 function createCollectionActions() {
   const toggle = $('bulkToggle');
   const editor = $('bulkEditor');
+  const deleteButton = $('bulkDelete');
   const form = $('bulkEditForm');
   const feedback = $('bulkFeedback');
   const undoBanner = $('collectionUndo');
@@ -54,6 +55,7 @@ function createCollectionActions() {
     $('bulkSelectFiltered').disabled = saving || !filtered.length;
     $('bulkSelectAll').disabled = saving || !games.length;
     $('bulkClear').disabled = saving || !selection.size;
+    if (deleteButton) deleteButton.disabled = saving || !selection.size;
     $('bulkFields').disabled = saving || !selection.size;
     $('bulkConfirm').disabled = saving || !selection.size || !($('bulkStatus').value || $('bulkEdition').value);
     setUiText($('bulkSelectionCount'), `Zaznaczono ${selection.size}`, `${selection.size} selected`);
@@ -133,8 +135,26 @@ function createCollectionActions() {
       return;
     }
 
-    const change = { action: 'collection-bulk-edit', games: records, confirmed: true, delta: true,
-      ...(status ? { status } : {}), ...(edition ? { edition } : {}) };
+    await applyBulkChange({ action: 'collection-bulk-edit', games: records, confirmed: true, delta: true,
+      ...(status ? { status } : {}), ...(edition ? { edition } : {}) }, 'Zapisano edycję zbiorczą', 'Bulk changes saved');
+  }
+
+  async function deleteBulk() {
+    if (!selecting || saving || !selection.size || !privateViewUsable()) return;
+    const generation = sessionGeneration;
+    const records = [...selection];
+    if (!await confirmGameDeletion(null, { count: records.length, focusTarget: deleteButton })) return;
+    if (generation !== sessionGeneration || !selecting || saving || !privateViewUsable()) return;
+    if (selection.size !== records.length || records.some(([id, revision]) => selection.get(id) !== revision)) {
+      bulkMessage('Zaznaczenie się zmieniło. Sprawdź wybór i potwierdź ponownie.',
+        'The selection changed. Review it and confirm again.');
+      return;
+    }
+    await applyBulkChange({ action: 'collection-bulk-delete', games: records, confirmed: true, delta: true },
+      'Usunięto zaznaczone gry', 'Selected games deleted');
+  }
+
+  async function applyBulkChange(change, polish, english) {
     const generation = sessionGeneration;
     saving = true;
     bulkMessage('');
@@ -147,7 +167,7 @@ function createCollectionActions() {
       selecting = false;
       form.reset();
       selectionChanged();
-      notify('Zapisano edycję zbiorczą', 'Bulk changes saved');
+      notify(polish, english);
     } catch (error) {
       if (ignoredSessionError(error) || generation !== sessionGeneration) return;
       if (error.status === 409 || uncertainCollectionWrite(error)) {
@@ -159,7 +179,7 @@ function createCollectionActions() {
       saving = false;
       refreshControls();
       refreshCards();
-      if (!selecting) toggle.focus();
+      if (!selecting) restoreCollectionFocus(toggle.disabled ? $('addBtn') : toggle);
     }
   }
 
@@ -234,6 +254,7 @@ function createCollectionActions() {
   $('bulkSelectFiltered').addEventListener('click', () => selectGames(filtered.map(({ game }) => game)));
   $('bulkSelectAll').addEventListener('click', () => selectGames(games));
   $('bulkClear').addEventListener('click', () => { selection.clear(); selectionChanged(); });
+  deleteButton?.addEventListener('click', deleteBulk);
   $('grid').addEventListener('change', event => updateSelection(event.target));
   $('bulkCurrentCheckbox').addEventListener('change', event => updateSelection(event.target));
   form.addEventListener('change', () => { bulkMessage(''); refreshControls(); });

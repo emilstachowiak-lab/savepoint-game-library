@@ -613,6 +613,7 @@ SOFTWARE.
               <button type="button" class="secondary" id="bulkSelectFiltered" data-en="Select matching games">Zaznacz wyszukiwane</button>
               <button type="button" class="secondary" id="bulkSelectAll" data-en="Select all games">Zaznacz wszystkie gry</button>
               <button type="button" class="secondary" id="bulkClear" data-en="Clear selection">Wyczyść wybór</button>
+              <button type="button" class="secondary" id="bulkDelete" aria-haspopup="dialog" disabled><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-trash-2"></use></svg><span data-en="Delete selected games">Usuń zaznaczone gry</span></button>
             </div>
             <label class="bulk-current-game" id="bulkCurrentGame" hidden>
               <input type="checkbox" id="bulkCurrentCheckbox">
@@ -979,15 +980,19 @@ SOFTWARE.
         </div>
         <div class="delete-body">
           <svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-triangle-alert"></use></svg>
-          <div>
+          <div id="deleteSingleGameDetails">
             <p id="deleteDialogDescription"><span data-en="Remove">Czy usunąć</span> <strong id="deleteGameName"></strong> <span data-en="from your collection?">z kolekcji?</span></p>
             <span id="deleteGamePlatforms" class="delete-platforms"></span>
             <p class="delete-note" data-en="Undo is available for a short time after deletion.">Po usunięciu możesz przez chwilę cofnąć zmianę.</p>
           </div>
+          <div id="bulkDeleteGameDetails" hidden>
+            <p id="bulkDeleteDialogDescription"><span data-en="Games to delete">Liczba gier do usunięcia</span> <strong id="bulkDeleteDialogCount"></strong></p>
+            <p class="delete-note" id="bulkDeleteDialogNote" data-en="This action cannot be undone.">Tej operacji nie można cofnąć.</p>
+          </div>
         </div>
         <div class="form-actions">
           <button class="secondary" type="button" id="deleteCancelButton" data-en="Cancel">Anuluj</button>
-          <button class="danger" type="button" id="deleteConfirmButton"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-trash-2"></use></svg><span data-en="Delete game">Usuń grę</span></button>
+          <button class="danger" type="button" id="deleteConfirmButton"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-trash-2"></use></svg><span id="deleteConfirmLabel" data-en="Delete game">Usuń grę</span></button>
         </div>
       </section>
     </div>
@@ -1007,9 +1012,9 @@ SOFTWARE.
     <!-- Deferred scripts run in document order. Load the renderer, session,
          and transfer helpers before app.js attaches controls and opens the session. -->
     <script src="aero-background.js?v=20261122-readability" defer></script>
-    <script src="session-api.js?v=20261210-1" defer></script>
+    <script src="session-api.js?v=20261212-bulk-delete" defer></script>
     <script src="collection-transfer.js?v=20261204-1" defer></script>
-    <script src="collection-actions.js?v=20261210-1" defer></script>
-    <script src="app.js?v=20261204-1" defer></script>
+    <script src="collection-actions.js?v=20261212-bulk-delete" defer></script>
+    <script src="app.js?v=20261212-bulk-delete" defer></script>
   </body>
 </html>

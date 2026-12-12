@@ -211,19 +211,38 @@ const bulkRefs = `FROM json_each(?) AS refs JOIN games
   ON games.id = ${bulkId} COLLATE NOCASE AND games.id = ${bulkId} COLLATE BINARY`;
 const bulkRev = "games.revision = json_extract(refs.value, '$[1]')";
 
-export async function bulkEditGames(db, session, body, snapshot = () => readFullCollection(db)) {
-  const invalid = () => fail(422, 'collection_bulk_invalid');
-  const { games, status, edition } = body;
-  if (body.confirmed !== true || !Array.isArray(games) || !games.length) invalid();
-  if (status !== undefined && !bulkStatuses.has(status) || edition !== undefined && !bulkEditions.has(edition)
-    || Object.hasOwn(body, 'platform')) invalid();
-  if (status === undefined && edition === undefined) invalid();
+function validateBulkSelection({ confirmed, games }, invalid) {
+  if (confirmed !== true || !Array.isArray(games) || !games.length) invalid();
   const ids = new Set();
   for (const ref of games) {
     if (!Array.isArray(ref) || ref.length !== 2 || !isGameId(ref[0]) || !isRevision(ref[1])) invalid();
-    if (ids.has(ref[0].toLowerCase())) invalid();
-    ids.add(ref[0].toLowerCase());
+    const id = ref[0].toLowerCase();
+    if (ids.has(id)) invalid();
+    ids.add(id);
   }
+}
+
+async function applyBulkChange(db, session, refs, count, commands) {
+  try {
+    return await db.batch([
+      sessionGuard(db, session),
+      check(db, `(SELECT count(*) ${bulkRefs} WHERE ${bulkRev}) = ?`, refs, count),
+      ...commands,
+    ]);
+  } catch (error) {
+    if (!failedCheck(error)) throw error;
+    await sessionGuard(db, session).run();
+    fail(409, 'collection_conflict');
+  }
+}
+
+export async function bulkEditGames(db, session, body, snapshot = () => readFullCollection(db)) {
+  const invalid = () => fail(422, 'collection_bulk_invalid');
+  const { games, status, edition } = body;
+  validateBulkSelection(body, invalid);
+  if (status !== undefined && !bulkStatuses.has(status) || edition !== undefined && !bulkEditions.has(edition)
+    || Object.hasOwn(body, 'platform')) invalid();
+  if (status === undefined && edition === undefined) invalid();
   const refs = JSON.stringify(games);
   const update = sql(db, `WITH selected AS (
       SELECT json_extract(value, '$[0]') AS id FROM json_each(?1)
@@ -233,19 +252,23 @@ export async function bulkEditGames(db, session, body, snapshot = () => readFull
     WHERE games.id = selected.id COLLATE NOCASE
       AND (games.edition <> COALESCE(?2, games.edition) OR games.status <> COALESCE(?3, games.status))`,
   refs, edition ?? null, status ?? null);
-  try {
-    const result = await db.batch([
-      sessionGuard(db, session),
-      check(db, `(SELECT count(*) ${bulkRefs} WHERE ${bulkRev}) = ?`, refs, games.length),
-      update,
-      sql(db, `SELECT ${bulkFields} ${bulkRefs} ORDER BY refs.key`, refs),
-    ]);
-    return body.delta === true ? { updatedGames: result.at(-1).results } : snapshot();
-  } catch (error) {
-    if (!failedCheck(error)) throw error;
-    await sessionGuard(db, session).run();
-    return fail(409, 'collection_conflict');
-  }
+  const result = await applyBulkChange(db, session, refs, games.length, [
+    update,
+    sql(db, `SELECT ${bulkFields} ${bulkRefs} ORDER BY refs.key`, refs),
+  ]);
+  return body.delta === true ? { updatedGames: result.at(-1).results } : snapshot();
+}
+
+async function bulkDeleteGames(db, session, body, snapshot) {
+  validateBulkSelection(body, () => fail(422, 'collection_bulk_delete_invalid'));
+  const { games } = body;
+  const refs = JSON.stringify(games);
+  await applyBulkChange(db, session, refs, games.length, [
+    sql(db, `DELETE FROM games WHERE id COLLATE NOCASE IN (
+      SELECT ${bulkId} FROM json_each(?) AS refs
+    )`, refs),
+  ]);
+  return body.delta === true ? { deletedIds: games.map(([id]) => id) } : snapshot();
 }
 
 function phpSerialize(value) {
@@ -408,6 +431,7 @@ export async function collectionAction(db, session, action, body, snapshot = () 
     case 'save': return saveGame(db, session, body, snapshot);
     case 'delete': return deleteGame(db, session, body, snapshot);
     case 'collection-bulk-edit': return bulkEditGames(db, session, body, snapshot);
+    case 'collection-bulk-delete': return bulkDeleteGames(db, session, body, snapshot);
     case 'collection-undo': {
       const restoredGames = (await undoMutation(db, session, body.token)).map(publicGame);
       return body.delta === true ? { restoredGames } : snapshot();

@@ -1918,29 +1918,48 @@ function openModal(game) {
 // A single pending promise represents the delete dialog. Dismissal, another
 // action, and logout resolve it without allowing the old delete to proceed.
 let pendingDeleteConfirmation = null;
+function showDeleteConfirmationMode(count = 0) {
+  const bulkDetails = $('bulkDeleteGameDetails');
+  if (!bulkDetails) return;
+  const bulk = count > 0;
+  $('deleteSingleGameDetails').hidden = bulk;
+  bulkDetails.hidden = !bulk;
+  $('bulkDeleteDialogCount').textContent = bulk ? String(count) : '';
+  $('deleteModalBackdrop').querySelector('[role="alertdialog"]').setAttribute('aria-describedby',
+    bulk ? 'bulkDeleteDialogDescription bulkDeleteDialogNote' : 'deleteDialogDescription');
+  setUiText($('deleteDialogTitle'), bulk ? 'Usuń zaznaczone gry' : 'Usuń grę',
+    bulk ? 'Delete selected games' : 'Delete game');
+  setUiText($('deleteConfirmLabel'), bulk ? 'Usuń zaznaczone gry' : 'Usuń grę',
+    bulk ? 'Delete selected games' : 'Delete game');
+}
 function resolveDeleteConfirmation(confirmed) {
   const pending = pendingDeleteConfirmation;
   pendingDeleteConfirmation = null;
   $('deleteModalBackdrop').classList.remove('open');
   setUiText($('deleteGameName'), '');
   setUiText($('deleteGamePlatforms'), '');
+  showDeleteConfirmationMode();
   updateOrdinaryModalState();
   if (pending) {
     restoreCollectionFocus(pending.focusTarget);
     pending.resolve(confirmed === true);
   }
 }
-function confirmGameDeletion(game) {
+function confirmGameDeletion(game, { count, focusTarget = document.activeElement } = {}) {
+  if (count && !$('bulkDeleteGameDetails')) return Promise.resolve(false);
   aiImportController?.close();
   duplicatesController?.close();
   closeAppMenu();
   resolveDeleteConfirmation(false);
   if (!privateViewUsable() || !requestCloseModal()) return Promise.resolve(false);
-  setUiText($('deleteGameName'), '„' + game.title + '”', '“' + game.title + '”');
-  const platforms = gamePlatforms(game.platform);
-  setUiText($('deleteGamePlatforms'), platforms.join(' · '),
-    platforms.map(platform => englishGameLabels.platform.get(platform) ?? platform).join(' · '));
-  const promise = new Promise(resolve => { pendingDeleteConfirmation = { resolve, focusTarget: document.activeElement }; });
+  if (game) {
+    setUiText($('deleteGameName'), '„' + game.title + '”', '“' + game.title + '”');
+    const platforms = gamePlatforms(game.platform);
+    setUiText($('deleteGamePlatforms'), platforms.join(' · '),
+      platforms.map(platform => englishGameLabels.platform.get(platform) ?? platform).join(' · '));
+  }
+  showDeleteConfirmationMode(count);
+  const promise = new Promise(resolve => { pendingDeleteConfirmation = { resolve, focusTarget }; });
   updateOrdinaryModalState();
   $('deleteModalBackdrop').classList.add('open');
   $('deleteCancelButton').focus();

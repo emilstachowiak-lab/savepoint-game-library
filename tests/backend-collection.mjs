@@ -137,8 +137,44 @@ const call = (action, body) => collectionAction(db, session, action, body, () =>
     game.platform === 'PC' && game.revision !== revision));
   assert.equal(bulkSqlite.prepare("SELECT count(*) AS count FROM games WHERE status = 'Ograna'").get().count, selection.length);
   assert.equal(bulkSqlite.prepare("SELECT revision FROM games WHERE id = 'unselected'").get().revision, revision);
-  bulkSqlite.close();
   console.log('PASS: 10,000 selected games can be edited atomically through the authenticated API.');
+
+  const removedCover = 'https://images.example.org/removed.png';
+  const sharedCover = 'https://images.example.org/shared.png';
+  const setCover = bulkSqlite.prepare('UPDATE games SET cover_url = ? WHERE id = ?');
+  setCover.run(removedCover, updatedGames[0].id);
+  setCover.run(sharedCover, updatedGames[1].id);
+  setCover.run(sharedCover, 'unselected');
+  const deleteRefs = updatedGames.map(game => [game.id, game.revision]);
+  const confirmedDelete = { action: 'collection-bulk-delete', games: deleteRefs, confirmed: true, delta: true };
+  const deleteSelected = body => post(body, 'bulk-delete');
+  assert.equal((await post(confirmedDelete, null)).status, 413);
+  assert.equal((await post(confirmedDelete, 'bulk-edit')).status, 413);
+  for (const invalidBody of [
+    { ...confirmedDelete, confirmed: undefined },
+    { ...confirmedDelete, confirmed: 'true' },
+    { ...confirmedDelete, games: [deleteRefs[0], deleteRefs[0]] },
+  ]) {
+    const invalid = await deleteSelected(invalidBody);
+    assert.equal(invalid.status, 422);
+    assert.equal((await invalid.json()).code, 'collection_bulk_delete_invalid');
+  }
+  const [lastDeleteId, lastDeleteRevision] = deleteRefs.at(-1);
+  for (const invalidRef of [[lastDeleteId, revision], [lastDeleteId.toUpperCase(), lastDeleteRevision]]) {
+    const conflict = await deleteSelected({ ...confirmedDelete, games: [...deleteRefs.slice(0, -1), invalidRef] });
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).code, 'collection_conflict');
+    assert.equal(bulkSqlite.prepare('SELECT count(*) AS count FROM games').get().count, deleteRefs.length + 1);
+    assert.equal(bulkSqlite.prepare('SELECT count(*) AS count FROM cover_gc').get().count, 0);
+  }
+  const deleted = await deleteSelected(confirmedDelete);
+  assert.equal(deleted.status, 200);
+  assert.deepEqual((await deleted.json()).deletedIds, deleteRefs.map(([id]) => id));
+  const remaining = await listGames(bulkDb);
+  assert.deepEqual(remaining.map(({ id, coverUrl }) => [id, coverUrl]), [['unselected', sharedCover]]);
+  assert.deepEqual(bulkSqlite.prepare('SELECT cover_url FROM cover_gc').all().map(row => row.cover_url), [removedCover]);
+  bulkSqlite.close();
+  console.log('PASS: bulk deletion requires explicit confirmation, rejects stale selections atomically, and deletes only the selected 10,000 games.');
 }
 
 const start = (uploadId, size, extra = {}) => call('collection-upload-start', { format: 'rows', mode: 'replace', uploadId, size, ...extra });
