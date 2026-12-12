@@ -604,6 +604,63 @@ button:disabled {
   gap: 8px;
 }
 
+/* Recolor the bulk action while keeping each theme's button shape and relief. */
+html:is([data-theme="luna"], [data-theme="oldlinux"], [data-theme="ulinux"]) {
+  --bulk-delete-fill: linear-gradient(#ffe4dc, #f3b4a9 55%, #e49989);
+}
+
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"], [data-theme="bee"]) {
+  --bulk-delete-fill: #e4a9a4;
+}
+
+html:is([data-theme="platinum"], [data-theme="p1"]) {
+  --bulk-delete-fill: linear-gradient(#f2c5c1, #dc9a96 60%, #d6928f);
+}
+
+html:is([data-theme="mountain"], [data-theme="longhorn"], [data-theme="liquidglass"], [data-theme="dream"], [data-theme="play"]) {
+  --bulk-delete-fill: linear-gradient(#ffe5e9, #eeadb6);
+}
+
+html[data-theme="flinux"] {
+  --bulk-delete-fill: #efb4b1;
+}
+
+html[data-theme="x360"] {
+  --bulk-delete-fill: linear-gradient(#ffe8e5, #efb8b2 49%, #dc9992 51%, #efbbb4);
+}
+
+html:is([data-theme="dos"], [data-theme="p2"], [data-theme="gc"], [data-theme="x"], [data-theme="3d"], [data-theme="grid"]) {
+  --bulk-delete-ink: #ffdad5;
+  --bulk-delete-border: #ca7175;
+}
+
+html[data-theme="dos"] { --bulk-delete-fill: #451918; }
+html[data-theme="p2"] { --bulk-delete-fill: linear-gradient(#602c45, #331727); }
+html[data-theme="gc"] { --bulk-delete-fill: linear-gradient(#773d53, #4b2338); }
+html[data-theme="x"] { --bulk-delete-fill: linear-gradient(#6a352d, #391c16); }
+html[data-theme="3d"] { --bulk-delete-fill: #6d3042; }
+html[data-theme="grid"] { --bulk-delete-fill: #60312b; }
+
+#appShell #bulkDelete {
+  border-color: var(--bulk-delete-border, #a7514b);
+  background: var(--bulk-delete-fill, linear-gradient(#fff4f3, #fbd4d1 46%, #eea3a0 49%, #f6c2bf));
+  color: var(--bulk-delete-ink, #551b1b);
+  text-shadow: none;
+}
+
+#appShell #bulkDelete:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--bulk-delete-border, #a7514b) 75%, currentColor);
+  filter: brightness(1.09);
+}
+
+#appShell #bulkDelete:active:not(:disabled) {
+  filter: brightness(.92);
+}
+
+html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
+  box-shadow: 0 0 7px #d8646445, inset 0 1px #fff;
+}
+
 .bulk-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
