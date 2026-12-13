@@ -641,6 +641,7 @@ html[data-theme="x"] { --bulk-delete-fill: linear-gradient(#6a352d, #391c16); }
 html[data-theme="3d"] { --bulk-delete-fill: #6d3042; }
 html[data-theme="grid"] { --bulk-delete-fill: #60312b; }
 
+/* Both IDs keep the red palette above theme button rules loaded later. */
 #appShell #bulkDelete {
   border-color: var(--bulk-delete-border, #a7514b);
   background: var(--bulk-delete-fill, linear-gradient(#fff4f3, #fbd4d1 46%, #eea3a0 49%, #f6c2bf));

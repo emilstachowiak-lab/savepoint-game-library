@@ -4,6 +4,9 @@ let collectionUpload = null;
 let previousCollectionUpload = null;
 const MAX_COLLECTION_FILE_BYTES = 40 * 1024 * 1024;
 const MAX_COLLECTION_IMPORT_ROWS = 10000;
+const MAX_DIRECT_MIGRATION_ROWS = 5000;
+const MAX_UPLOAD_GROUP_ROWS = 128;
+const UPLOAD_GROUP_TARGET_BYTES = 48000;
 const WORKER_IMPORT_THRESHOLD = 512 * 1024;
 
 function clearCollectionImport() {
@@ -14,6 +17,7 @@ function clearCollectionImport() {
   previousCollectionUpload = null;
 }
 
+// Export portable fields only. The server assigns revisions when importing.
 function backupGame({ id, title, platform, edition, coverUrl, status, createdAt }) {
   return { id, title, platform, edition, coverUrl, status, createdAt };
 }
@@ -28,15 +32,24 @@ function tooManyImportedGames() {
     'A collection backup can contain at most 10,000 games.');
 }
 
+function validImportRecord(game) {
+  if (typeof game?.title !== 'string') return false;
+  const title = game.title.trim();
+  if (!title || Array.from(title).length > 255) return false;
+
+  // Older exports can store platforms as an array or a comma-separated string.
+  const { platform } = game;
+  if (typeof platform !== 'string' && !(Array.isArray(platform) && platform.every(item => typeof item === 'string'))) {
+    return false;
+  }
+  return gamePlatforms(platform).length > 0;
+}
+
 function normalizeImportedGames(records) {
   if (Array.isArray(records) && records.length > MAX_COLLECTION_IMPORT_ROWS) {
     throw tooManyImportedGames();
   }
-  if (!Array.isArray(records) || records.some(game => !game || typeof game.title !== 'string'
-      || !game.title.trim() || Array.from(game.title.trim()).length > 255
-      || (typeof game.platform !== 'string' && (!Array.isArray(game.platform)
-        || !game.platform.every(platform => typeof platform === 'string')))
-      || !gamePlatforms(game.platform).length)) {
+  if (!Array.isArray(records) || !records.every(validImportRecord)) {
     throw uiError('Plik JSON nie zawiera poprawnej kolekcji gier.', 'The JSON file does not contain a valid game collection.');
   }
   return records.map(record => ({
@@ -45,6 +58,8 @@ function normalizeImportedGames(records) {
   }));
 }
 
+// Large files use this same script as a worker. Cancellation and fallback
+// parsing share one cleanup path so a late worker reply cannot finish twice.
 async function readCollectionFile(file, pending) {
   const parse = async () => JSON.parse(await file.text());
   if (file.size < WORKER_IMPORT_THRESHOLD || typeof Worker !== 'function') return parse();
@@ -86,7 +101,7 @@ async function sendCollectionPart(body, generation) {
 }
 
 function fitsCollectionRequest({ action, games }, encoder) {
-  if (games.length > 5000) return false;
+  if (games.length > MAX_DIRECT_MIGRATION_ROWS) return false;
   let bytes = encoder.encode(JSON.stringify({ action, games: [] })).byteLength;
   for (const [index, game] of games.entries()) {
     bytes += encoder.encode(JSON.stringify(game)).byteLength + (index === 0 ? 0 : 1);
@@ -95,12 +110,14 @@ function fitsCollectionRequest({ action, games }, encoder) {
   return true;
 }
 
+// The byte target is soft. Send a large row by itself and let the transport
+// check the hard limit on the complete request, including the JSON envelope.
 function* collectionGroups(collection, encoder) {
   let group = [];
   let bytes = 0;
   for (const game of collection) {
     const size = encoder.encode(JSON.stringify(game)).byteLength + 1;
-    if (group.length && (group.length === 128 || bytes + size > 48000)) {
+    if (group.length && (group.length === MAX_UPLOAD_GROUP_ROWS || bytes + size > UPLOAD_GROUP_TARGET_BYTES)) {
       yield group;
       group = [];
       bytes = 0;
@@ -132,7 +149,9 @@ async function submitCollectionTransfer(mode, records, generation, normalize = t
       throw uiError('Nie udało się rozpocząć przesyłania kolekcji.', 'Could not start the collection upload.');
     }
     if (previousCollectionUpload === previous) previousCollectionUpload = null;
-    const uploadId = transfer.id = start.uploadId;
+    const uploadId = start.uploadId;
+    transfer.id = uploadId;
+    // Both sides count staged rows, regardless of their encoded byte size.
     let offset = 0;
     for (const games of collectionGroups(collection, encoder)) {
       const group = await sendCollectionPart({ action: 'collection-upload-group', uploadId, offset, games }, generation);
@@ -147,8 +166,12 @@ async function submitCollectionTransfer(mode, records, generation, normalize = t
       result = await sendCollectionPart({ action: 'collection-upload-commit', uploadId, commitOnly: true }, generation);
     } catch (error) {
       if (ignoredSessionError(error) || !uncertainCollectionTransfer(error)) throw error;
+      // The commit may have succeeded even if its response was lost.
+      // Look up the receipt for this upload before offering a new import.
       result = await apiRequest('POST', { action: 'collection-upload-result', uploadId }, generation)
-        .catch(statusError => { if (ignoredSessionError(statusError)) throw statusError; });
+        .catch(statusError => {
+          if (ignoredSessionError(statusError)) throw statusError;
+        });
     }
     if (result?.committed !== true || !Number.isSafeInteger(result.inserted)) {
       await apiRequest('GET', undefined, generation, { reloadCollection: true }).catch(() => {});

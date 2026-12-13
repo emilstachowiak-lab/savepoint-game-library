@@ -1,11 +1,9 @@
-/* Scope every layout rule to the new workflow. Existing theme styles continue
-   to paint the shared modal, controls, header and action row. */
+/* Themes supply the colors and borders of the shared dialog and controls. */
 .ai-import-modal {
   width: min(100%, 920px);
 }
 
-/* Keep the two collection actions together at the right edge, including when
-   the hero switches to its narrow-screen layout. DOM order is keyboard order. */
+/* Keep collection actions together in keyboard order on narrow screens. */
 .hero-actions {
   display: flex;
   align-items: stretch;

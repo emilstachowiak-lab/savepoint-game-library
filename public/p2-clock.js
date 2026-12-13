@@ -45,9 +45,8 @@
       const direction = [Math.sin(hourAngle), -Math.cos(hourAngle), 0];
       const tangent = [Math.cos(hourAngle), Math.sin(hourAngle), 0];
 
-      // This spherical trajectory is original artwork, not Sony's formula.
-      // Shared phase geometry preserves every documented grouping and makes all
-      // seven orbs meet at the hour-hand position at the start of each minute.
+      // Each orb completes a whole number of cycles per minute. At second
+      // zero all phases align, placing the orbs along the hour hand.
       const orbs = Array.from({ length: 7 }, (_, index) => {
         const phase = TAU * (index + 1) * seconds / 60;
         const tilt = faceAngle + 0.7 * Math.sin(phase);

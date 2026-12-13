@@ -6,6 +6,8 @@ const columns = ['id', 'title', 'platform', 'edition', 'cover_url', 'status', 'c
 const values = game => columns.map(column => game[column]);
 const stale = () => fail(409, 'collection_undo_stale');
 
+// Reserve the restored revisions in the receipt so a retry can distinguish
+// a successful undo from a later edit to either game.
 export function makeUndo(db, session, { removed, survivor = null, expectedRevision = null }) {
   const undo = { token: randomId(24), expiresAt: now() + undoSeconds };
   const statement = sql(db, `INSERT INTO collection_undo(token, owner, expires, removed_id, removed_revision,

@@ -35,8 +35,12 @@ export async function uploadStart(db, session, kind, body) {
   const mode = collection ? (staged ? 'rows:' + body.mode : body.mode) : null;
   const replace = collection && body.mode === 'replace';
   const expectedVersion = collection ? body.expectedCollectionVersion : undefined;
-  if (!Number.isSafeInteger(size) || (collection ? !['migrate', 'replace'].includes(body.mode)
-    || (body.format != null && !staged) || size < (staged ? 0 : 2) : body.mime !== 'image/jpeg')) {
+  if (!Number.isSafeInteger(size)) issue(kind, 'invalid');
+  if (collection) {
+    // An empty collection is zero staged rows or at least two JSON bytes for [].
+    if (!['migrate', 'replace'].includes(body.mode) || (body.format != null && !staged)) issue(kind, 'invalid');
+    if (size < (staged ? 0 : 2)) issue(kind, 'invalid');
+  } else if (body.mime !== 'image/jpeg') {
     issue(kind, 'invalid');
   }
   if (collection && expectedVersion !== undefined
@@ -109,6 +113,7 @@ export function uploadRowGroup(db, session, value, offset, count, data) {
   return storePart(db, session, 'collection', id, offset, end, data, true);
 }
 
+// Offsets count rows for staged imports and decoded bytes for binary uploads.
 async function storePart(db, session, kind, id, offset, end, data, staged) {
   const time = now();
   const newBytes = staged ? encoder.encode(data).length : 0;
@@ -121,6 +126,7 @@ async function storePart(db, session, kind, id, offset, end, data, staged) {
         AND (? = 0 OR ${storedStageBytes} + ? <= ?)
       ON CONFLICT(upload_id, offset) DO NOTHING`, offset, data, id, session.token, kind, time, offset, end,
     Number(staged), newBytes, newBytes, collectionStageBytes),
+    // Keep this UPDATE next to the INSERT so changes() advances the offset only once.
     sql(db, `UPDATE uploads SET offset = ?, expires = CASE WHEN kind = 'collection' THEN ? ELSE expires END,
         staged_bytes = CASE WHEN ? > 0 THEN COALESCE(staged_bytes + ?, ${storedStageBytes}) ELSE staged_bytes END
       WHERE changes() = 1 AND id = ? AND offset = ?`, end, time + limits.collection.ttl, newBytes, newBytes, id, offset),
@@ -137,6 +143,7 @@ async function storePart(db, session, kind, id, offset, end, data, staged) {
   if (staged && state.offset === offset && state.total_staged_bytes + newBytes > collectionStageBytes) {
     fail(413, 'collection_import_too_large');
   }
+  // A retry at a previous offset is safe only if the stored chunk matches exactly.
   if (state.data !== data || state.offset < end) issue(kind, 'offset');
   return { offset: kind === 'ai' ? state.offset : end };
 }
@@ -167,6 +174,8 @@ export function decodeChunks(chunks, size, kind) {
   return bytes;
 }
 
+// During recognition, the shared upload columns mode and inserted hold the lease
+// token and its expiry. Once complete, mode holds the cached JSON response.
 export async function claimPhoto(db, session, value) {
   const id = uploadId('ai', value);
   const time = now();

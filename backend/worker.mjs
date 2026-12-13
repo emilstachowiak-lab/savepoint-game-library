@@ -16,14 +16,18 @@ const largeRequestsByFormat = new Map([
   ['bulk-delete', { action: 'collection-bulk-delete', limit: bulkRequestLimit }],
 ]);
 const coverActions = new Set(['backup-cover', 'backup-cover-status']);
-const collectionActions = new Set(['save', 'delete', 'migrate', 'replace', 'collection-upload-start',
-  'collection-upload-chunk', 'collection-upload-group', 'collection-upload-cancel', 'collection-upload-finish', 'collection-upload-commit',
-  'collection-bulk-edit', 'collection-bulk-delete', 'collection-undo']);
+const collectionWrites = new Set([
+  'save', 'delete', 'migrate', 'replace',
+  'collection-upload-start', 'collection-upload-chunk', 'collection-upload-group',
+  'collection-upload-cancel', 'collection-upload-finish', 'collection-upload-commit',
+  'collection-bulk-edit', 'collection-bulk-delete', 'collection-undo',
+]);
 
 async function postBody(request) {
   if ((request.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase() !== 'application/json') {
     fail(415, 'json_required');
   }
+  // The header sets the read limit. Oversized bodies must also match the declared action.
   const format = largeRequestsByFormat.get(request.headers.get('X-Savepoint-Upload-Format'));
   const limit = format?.limit ?? requestLimit;
   if (Number(request.headers.get('Content-Length')) > limit) fail(413, 'request_too_large');
@@ -106,8 +110,9 @@ export async function onRequest(context) {
       return json(request, 200, { ok: true, revoked }, cookie ? { 'Set-Cookie': cookie } : {});
     }
     const ai = aiActions.has(action);
+    // Background requests and continuation pages must not extend the idle timeout.
     const touch = method === 'GET' ? !cover && !passive && !after
-      : collectionActions.has(action) || ['ai-add', 'ai-duplicates-apply', 'ai-duplicates-dismiss'].includes(action);
+      : collectionWrites.has(action) || ['ai-add', 'ai-duplicates-apply', 'ai-duplicates-dismiss'].includes(action);
     const session = await getSession(db, request, { env, touch, passive });
     if (action === 'login') {
       const result = await login({ db, request, url, env, context, body, listGames: snapshot, previous: session });

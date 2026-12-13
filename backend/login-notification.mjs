@@ -29,6 +29,7 @@ async function sendByEmailApi(env, message, fetchResponse) {
       typeof address === 'string' && address.toLowerCase() === message.to.toLowerCase());
     if (hasRecipient(result?.permanent_bounces) || hasRecipient(result?.suppressed_recipients)) return 'rejected';
     if (success !== true) return 'rejected';
+    // A successful request with no recipient status may already be queued. Avoid a duplicate retry.
     return hasRecipient(result?.delivered) || hasRecipient(result?.queued) ? 'accepted' : 'unknown';
   } catch {
     return 'retry';

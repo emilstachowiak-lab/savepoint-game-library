@@ -248,8 +248,8 @@ html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .
 html[data-theme="platinum"] .primary:not(:focus-visible) { outline: 2px solid #414141; outline-offset: 2px; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .close { border-radius: var(--mac-control-radius); }
 
-/* Summary and filters use the same data and DOM as before; only their
-   presentation changes to the inset panels shown in the approved previews. */
+/* Put the inset border around the summary as a whole. Adjacent statistics
+   share a divider so the panel has no double borders. */
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .stats { gap: 0; border: 1px solid var(--line); border-radius: var(--mac-control-radius); background: var(--mac-inner); box-shadow: var(--mac-field-shadow); margin-bottom: 18px; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .stat { display: flex; align-items: baseline; justify-content: center; gap: 10px; padding: 9px 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .stat + .stat { border-left: 1px solid var(--line); }

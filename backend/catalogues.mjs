@@ -187,6 +187,7 @@ async function assign(db, env, result, candidates, deadline) {
       ...(entry.description ? { articleDescription: entry.description, imageFilename: entry.file } : {}),
     };
   });
+  // The model approves candidate indices. Keep the first approved catalogue URL per game.
   const accepted = new Set(await chooseCovers(db, env, options, deadline));
   for (const [index, { gameIndex, entry }] of candidates.entries()) {
     if (!accepted.has(index) || result.candidates[gameIndex].coverUrl) continue;
@@ -210,7 +211,6 @@ export async function suggestCovers(db, env, result, deadline, manual = false) {
     steamGrid(titles, env, timeout(8000, catalogueDeadline)).catch(() => []),
   ]) : [[], []];
   const options = [];
-  const fallback = [];
   for (const game of games) {
     const matches = igdbItems.filter(item => key(item.name) === key(game.title));
     const compatible = matches.filter(item => matchingPlatform(game.platform, item.platforms));
@@ -218,7 +218,6 @@ export async function suggestCovers(db, env, result, deadline, manual = false) {
     if (covers.size === 1) options.push({ gameIndex: game.index, entry: covers.values().next().value });
     const grid = steam.find(item => item.title === game.title);
     if (grid) options.push({ gameIndex: game.index, entry: grid });
-    fallback.push(game);
   }
   let primaryTimeout;
   try {
@@ -231,7 +230,7 @@ export async function suggestCovers(db, env, result, deadline, manual = false) {
       primaryTimeout = error;
     }
     if (manual && result.candidates.some(game => game.coverUrl)) return result;
-    const missing = fallback.filter(game => !result.candidates[game.index].coverUrl);
+    const missing = games.filter(game => !result.candidates[game.index].coverUrl);
     if (missing.length) {
       const pages = await wikipedia(unique(missing.map(game => game.title)), timeout(4000, deadline - 1000));
       const wikiOptions = missing.flatMap(game => {

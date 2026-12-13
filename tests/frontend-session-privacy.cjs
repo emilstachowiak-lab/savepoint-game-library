@@ -4,7 +4,7 @@
 // fetch. No real credentials, network, database or production data are used.
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
-const {harness,flush,deferred}=require('./frontend-dom.cjs');
+const { harness, flush, deferred, sessionMetadata } = require('./frontend-dom.cjs');
 const game={id:'privacy-game',title:'Synthetic private game',platform:'PC',edition:'Fizyczne',status:'Do ogrania',coverUrl:'',createdAt:1};
 const BASE=2000000000000;
 function fixture() {
@@ -15,14 +15,18 @@ function fixture() {
  t.baseSeconds=BASE/1000;
  return t;
 }
-function metadata(t,{idleAge=0,authAge=60,serverNow=Math.floor((BASE+t.clock.mono)/1000)}={}) {
- return {
-  authenticatedAt:serverNow-authAge,
-  lastActivityAt:serverNow-idleAge,
-  idleExpiresAt:serverNow-idleAge+1800,
-  absoluteExpiresAt:serverNow-authAge+28800,
+// Build server timestamps in seconds from elapsed milliseconds. Changing the
+// client's wall clock must leave the simulated server clock untouched.
+function metadata(t, {
+ idleAge = 0,
+ authAge = 60,
+ serverNow = Math.floor((BASE + t.clock.mono) / 1000)
+} = {}) {
+ return sessionMetadata({
+  authenticatedAt: serverNow - authAge,
+  lastActivityAt: serverNow - idleAge,
   serverNow
- };
+ });
 }
 function apply(t,m=metadata(t)) {
  t.context.auditMetadata=m;

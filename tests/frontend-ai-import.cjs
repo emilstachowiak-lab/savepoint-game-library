@@ -12,6 +12,8 @@ const uploadId = 'a'.repeat(32);
 const firstGame = { title: 'Synthetic first game', platform: 'PC', confidence: 'high', note: '' };
 const secondGame = { title: 'Synthetic second game', platform: 'PlayStation 2', confidence: 'low', note: 'Synthetic uncertain platform' };
 
+// The dimension reader only needs a JPEG frame header. Mock decoders let us
+// exercise large image sizes without allocating the corresponding pixels.
 function jpegHeader(width, height, type = 'image/jpeg') {
   return new Blob([Uint8Array.of(255, 216, 255, 192, 0, 8, 8,
     height >> 8, height & 255, width >> 8, width & 255, 3, 255, 217)], { type });

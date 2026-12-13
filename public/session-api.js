@@ -2,6 +2,7 @@
 // Imported collections and the page's controls use this shared transport.
 const API_URL = 'api/games.php';
 const MAX_REQUEST_BYTES = 65536;
+const MAX_UPLOAD_REQUEST_BYTES = 196608;
 const MAX_BULK_REQUEST_BYTES = 2000000;
 const SNAPSHOT_TIMEOUT_MS = 45000;
 const MAX_SNAPSHOT_RANGES = 4;
@@ -28,7 +29,8 @@ let sessionValidationRequest = null;
 let sessionValidationToken = 0;
 let lastLoginReply = null;
 
-// These durations must match enforceSessionTimeout and sessionMetadata in PHP.
+// Validate the server's idle and absolute deadlines against the same
+// durations used by sessionMetadata in backend/auth.mjs.
 const SESSION_IDLE_SECONDS = 1800;
 const SESSION_ABSOLUTE_SECONDS = 28800;
 
@@ -312,6 +314,8 @@ function collectionRangeEnds(firstPage) {
   return rangeEnds;
 }
 
+// Each range excludes the starting cursor and includes its final ID.
+// Compare IDs case-insensitively to match the server's pagination order.
 async function readCollectionPages(readPage, cursor, collectionVersion, through) {
   const games = [];
   let previous = '';
@@ -336,8 +340,9 @@ async function readCollectionPages(readPage, cursor, collectionVersion, through)
         }
         last = game.id.toLowerCase();
       }
-      if (page.nextGameId === null ? last !== end
-        : !validPageId(page.nextGameId) || page.nextGameId.toLowerCase() !== last || last >= end) {
+      if (page.nextGameId === null) {
+        if (last !== end) throw invalidCollectionPage();
+      } else if (!validPageId(page.nextGameId) || page.nextGameId.toLowerCase() !== last || last >= end) {
         throw invalidCollectionPage();
       }
     }
@@ -347,6 +352,8 @@ async function readCollectionPages(readPage, cursor, collectionVersion, through)
   return games;
 }
 
+// All pages must belong to one version. A concurrent write allows one
+// restart from the first page within the original time budget.
 async function completeCollectionSnapshot(original, generation, deadline) {
   const readPage = options => {
     const remaining = Math.floor(deadline.budget - sessionElapsed(deadline.start));
@@ -374,6 +381,7 @@ async function completeCollectionSnapshot(original, generation, deadline) {
           return readPage({ ...options, signal: controller?.signal });
         };
         try {
+          // Promise.all preserves range order even if later ranges finish first.
           const ranges = await Promise.all(rangeEnds.map((end, index) =>
             readCollectionPages(readRangePage, index ? rangeEnds[index - 1] : nextGameId, collectionVersion, end)));
           pages = ranges.flat();
@@ -404,6 +412,8 @@ function applyCollectionReply(result, action, body) {
     const requested = body.games;
     const deleted = Array.isArray(result.deletedIds) ? new Set(result.deletedIds) : new Set();
     if (deleted.size !== requested.length || requested.some(([id]) => !deleted.has(id))) {
+      // A successful HTTP response with incomplete IDs needs a full reload.
+      // Keep local games intact until the caller can reconcile the write.
       const error = invalidDelta();
       error.status = 200;
       throw error;
@@ -489,14 +499,16 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
       && (privacySuspended || (sessionPolicy && sessionRemaining() <= 0))) {
     await ensurePrivateSessionReady(generation);
   }
-  // Check encoded bytes to match the server's request limit for Unicode text.
+  // The format header selects the server's byte limit before it parses JSON.
+  // Measure UTF-8 bytes here so non-ASCII titles count the same on both sides.
   const requestBody = body ? JSON.stringify(body) : undefined;
   const rowGroup = action === 'collection-upload-group';
   const largeAiChunk = action === 'ai-upload-chunk' && options.largeAiChunk === true;
   const bulkFormat = action === 'collection-bulk-edit' ? 'bulk-edit'
     : action === 'collection-bulk-delete' ? 'bulk-delete' : null;
   const uploadFormat = rowGroup ? 'rows' : largeAiChunk ? 'ai-large-chunk' : bulkFormat;
-  const requestLimit = bulkFormat ? MAX_BULK_REQUEST_BYTES : uploadFormat ? 196608 : MAX_REQUEST_BYTES;
+  const requestLimit = bulkFormat ? MAX_BULK_REQUEST_BYTES
+    : uploadFormat ? MAX_UPLOAD_REQUEST_BYTES : MAX_REQUEST_BYTES;
   if (requestBody && new TextEncoder().encode(requestBody).byteLength > requestLimit) {
     if (rowGroup) throw uiError('Wpis kolekcji jest za duży.', 'A collection entry is too large.');
     if (largeAiChunk) throw uiError('Fragment zdjęcia jest za duży.', 'A photo chunk is too large.');

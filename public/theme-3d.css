@@ -670,7 +670,7 @@ html[data-theme="3d"] button.theme3d-action[data-game-action="delete"] {
   }
 }
 
-/* Sign-in and the collection tools sit outside the collection shell. */
+/* Sign-in and modal dialogs sit outside #appShell and need their own rules. */
 html[data-theme="3d"] #authScreen {
   background:
     radial-gradient(ellipse at 17% 28%, #672b3f72, transparent 48%),

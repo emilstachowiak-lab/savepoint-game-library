@@ -10,6 +10,8 @@ const stale = () => fail(409, 'ai_duplicates_stale');
 const invalid = () => fail(422, 'ai_duplicates_invalid');
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=+$/g, '').replaceAll('+', '-').replaceAll('/', '_');
 const fromBase64url = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), ch => ch.charCodeAt(0));
+
+// Sign cursors and review tickets for one session. Writes still check both revisions in D1.
 const secret = session => crypto.subtle.importKey('raw', encoder.encode(session.token), { name: 'HMAC', hash: 'SHA-256' },
   false, ['sign', 'verify']);
 
@@ -87,8 +89,8 @@ async function matchPairs(db, proposed, legacy) {
 }
 
 async function legacyPage(db, key, body) {
-  // Older open tabs used this endpoint to find candidates themselves. Give
-  // small collections a bounded fallback and ask larger ones to refresh.
+  // Older tabs rely on server-side candidate discovery. For larger collections,
+  // require a refresh so the current client can supply the candidate pairs.
   const games = await rows(sql(db, 'SELECT id, title, platform, revision FROM games ORDER BY id LIMIT 41'));
   if (games.length > 40) fail(409, 'ai_duplicates_refresh_required');
   const snapshot = await fingerprint(games);
@@ -112,6 +114,7 @@ export async function scanDuplicates(db, env, session, body) {
   const { proposed, cursor } = legacy ? await legacyPage(db, key, body) : { proposed: body.pairs, cursor: null };
   const pairs = await matchPairs(db, proposed, legacy);
   const accepted = new Set();
+  // Only ambiguous pairs need a model call. Omit IDs, revisions and cover URLs.
   const options = [];
   for (const [index, { left, right }] of pairs.entries()) {
     const identity = exactDuplicateKey(left);
@@ -141,6 +144,7 @@ async function reviewedPair(session, value) {
   const contenders = ticket.slice(2);
   if (!contenders.every(pair => Array.isArray(pair) && pair.length === 2 && isGameId(pair[0]) && isRevision(pair[1]))
     || contenders[0][0].toLowerCase() === contenders[1][0].toLowerCase()) invalid();
+  // Match the BINARY ordering used to look up dismissed pairs in matchPairs.
   return contenders.sort((a, b) => a[0] < b[0] ? -1 : 1);
 }
 

@@ -1,7 +1,6 @@
 'use strict';
 
-// A deterministic, offline DOM model for executing the real frontend. It
-// implements DOM primitives only; application behavior comes from the page scripts.
+// The offline fixture models browser APIs so tests can run the page scripts.
 // Browser QA covers visual layout, clipping and native popup behavior.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,8 +10,7 @@ const {canvasFixture}=require('./frontend-canvas.cjs');
 const root = path.join(__dirname, '..', 'public');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const decode = value => value.replace(/&(amp|lt|gt|quot|#39);/g, entity => ({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'" }[entity]));
-// Parse controlled application markup, rather than implementing a browser's
-// complete HTML parser or error-recovery rules.
+// The parser handles the app's own markup and assumes well-formed HTML.
 function parseMarkup(markup) {
   const tree = {tag:'#root',attrs:{},children:[]}, stack = [tree];
   const voidTags = new Set(['img','input','br','hr','meta','link','source','area','base','embed','wbr']);
@@ -47,8 +45,34 @@ const deferredScripts = descendants(parseMarkup(html))
 assert.equal(deferredScripts.at(-1)?.name, 'app.js', 'The page bootstrap must run last');
 
 const escape = value => String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const deferred = () => { let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject}; };
-const flush = async () => { for (let index=0;index<20;index++) await Promise.resolve(); };
+
+// Tests choose the order in which requests finish, including late responses.
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+// Give promise chains a bounded number of turns without advancing fake timers.
+async function flush() {
+  for (let index = 0; index < 20; index++) await Promise.resolve();
+}
+
+// Mirror the API's session deadlines in seconds. Activity refreshes the idle
+// timeout while the absolute deadline stays anchored to the original login.
+function sessionMetadata({ serverNow, authenticatedAt = serverNow - 60, lastActivityAt = serverNow }) {
+  return {
+    authenticatedAt,
+    lastActivityAt,
+    idleExpiresAt: lastActivityAt + 30 * 60,
+    absoluteExpiresAt: authenticatedAt + 8 * 60 * 60,
+    serverNow
+  };
+}
+
 function harness(options = {}) {
  const requests=[],timers=[],events={},images=[],imageAssignments=[],reportedValidity=[];
  const windowEvents={};
@@ -246,21 +270,43 @@ function harness(options = {}) {
  document.head=document.querySelector('head');
  nodes.xmbBackground.getContext=()=>background.main.getContext('2d');
  nodes.xmbBackground.getBoundingClientRect=()=>background.main.getBoundingClientRect();
- // Gallery tests count network cover loaders separately from the background's
- // self-contained SVG preparation. Both still execute through real Image use.
+ // Gallery tests count loaders separately from inline background images.
+ // The base src setter records all assignments, including data URLs.
  class FakeImage extends Element {
   constructor(){super('img');}
   get src(){return super.src;}
-  set src(value){super.src=value;if(!String(value).startsWith('data:')&&!images.includes(this))images.push(this);}
+  set src(value) {
+   super.src = value;
+   if (!String(value).startsWith('data:') && !images.includes(this)) images.push(this);
+  }
  }
- function fire(target,type,details={}){
-  const event={...details,type,target:details.target??target,currentTarget:target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopPropagation(){this.stopped=true;}};
-  const chain=[];for(let current=target;current;current=current.parentElement)chain.push(current);
-  const call=(element,capture)=>{event.currentTarget=element;for(const listener of element.listeners[type]??[])if(listener.capture===capture)listener.handler.call(element,event);};
-  // Native validity and image events do not bubble; capture handlers still run.
-  for(const element of [...chain].reverse()){call(element,true);if(event.stopped)return !event.defaultPrevented;}
-  const bubbles=details.bubbles??!['invalid','load','error'].includes(type);
-  for(const element of bubbles?chain:[target]){call(element,false);if(typeof element['on'+type]==='function')element['on'+type].call(element,event);if(event.stopped)break;}
+ function fire(target, type, details = {}) {
+  const event = {
+   ...details, type, target: details.target ?? target, currentTarget: target,
+   defaultPrevented: false,
+   preventDefault() { this.defaultPrevented = true; },
+   stopPropagation() { this.stopped = true; }
+  };
+  const chain = [];
+  for (let current = target; current; current = current.parentElement) chain.push(current);
+  function callListeners(element, capture) {
+   event.currentTarget = element;
+   for (const listener of element.listeners[type] ?? []) {
+    if (listener.capture === capture) listener.handler.call(element, event);
+   }
+  }
+  // Capture handlers still run for validation and image events that do not bubble.
+  for (const element of [...chain].reverse()) {
+   callListeners(element, true);
+   if (event.stopped) return !event.defaultPrevented;
+  }
+  const bubbles = details.bubbles ?? !['invalid', 'load', 'error'].includes(type);
+  for (const element of bubbles ? chain : [target]) {
+   callListeners(element, false);
+   const handler = element['on' + type];
+   if (typeof handler === 'function') handler.call(element, event);
+   if (event.stopped) break;
+  }
   return !event.defaultPrevented;
  }
 
@@ -268,8 +314,10 @@ function harness(options = {}) {
  const media={matches:true,addEventListener(){},removeEventListener(){},addListener(){},removeListener(){}};
  const browserWindow={matchMedia:()=>media};
  const now=()=>options.clock?.wall??Date.now();
- const authAt=Math.floor(now()/1000)-60;
- const metadata=()=>{const serverNow=Math.floor(now()/1000);return {authenticatedAt:authAt,lastActivityAt:serverNow,idleExpiresAt:serverNow+1800,absoluteExpiresAt:authAt+28800,serverNow};};
+ const authenticatedAt = Math.floor(now() / 1000) - 60;
+ function metadata() {
+  return sessionMetadata({ serverNow: Math.floor(now() / 1000), authenticatedAt });
+ }
  class ClockDate extends Date {static now(){return now();}}
  const context=vm.createContext({
   Date:options.clock?ClockDate:Date,
@@ -298,7 +346,7 @@ function harness(options = {}) {
   TextEncoder,
   btoa:value=>Buffer.from(value,'latin1').toString('base64'),
   URL,
-  confirm() { throw new Error('Deletion must use the Aero dialog'); },
+  confirm() { throw new Error('Deletion must use the in-page confirmation dialog'); },
   alert() {},
   fetch:(url,options)=>{
    const request={url,options,...deferred()};
@@ -308,22 +356,55 @@ function harness(options = {}) {
  });
  for(const {name,source} of deferredScripts){
   if(name==='app.js'){
+   // Let each test seed state directly or call initialize() to exercise startup.
    const startup=source.lastIndexOf('\ninitialize();');
    assert(startup>0,'Expected explicit app bootstrap');
    vm.runInContext(source.slice(0,startup),context,{filename:name});
   }else vm.runInContext(source,context,{filename:name});
  }
+ function runPendingTimers(matches) {
+  // Snapshot the queue so timers scheduled by handlers wait for the next turn.
+  const pending = timers.filter(timer => !timer.cleared && matches(timer));
+  for (const timer of pending) {
+   timer.cleared = true;
+   timer.handler();
+  }
+ }
  return {context,nodes,document,requests,timers,events,windowEvents,images,imageAssignments,reportedValidity,fire,metadata,
-  seed(games){context.syntheticGames=games;context.syntheticSession=metadata();vm.runInContext('games=syntheticGames;authenticated=false;applySessionMetadata(syntheticSession,sessionClock());authenticated=true;',context);nodes.appShell.hidden=false;nodes.authScreen.hidden=true;},
-  respond(index,status,payload){const action=requests[index].options.body?JSON.parse(requests[index].options.body).action:'';if(options.autoSession!==false&&payload?.ok===true&&action!=='logout'&&!Object.hasOwn(payload,'session'))payload={...payload,session:metadata()};requests[index].settled=true;requests[index].resolve({status,ok:status>=200&&status<300,json:async()=>payload});},
+  seed(games) {
+   context.syntheticGames = games;
+   context.syntheticSession = metadata();
+   vm.runInContext(`
+    games = syntheticGames;
+    authenticated = false;
+    applySessionMetadata(syntheticSession, sessionClock());
+    authenticated = true;
+   `, context);
+   nodes.appShell.hidden = false;
+   nodes.authScreen.hidden = true;
+  },
+  respond(index, status, payload) {
+   const request = requests[index];
+   const action = request.options.body ? JSON.parse(request.options.body).action : '';
+   // Privacy tests opt out to exercise missing or expired session metadata.
+   if (options.autoSession !== false && payload?.ok === true &&
+       action !== 'logout' && !Object.hasOwn(payload, 'session')) {
+    payload = { ...payload, session: metadata() };
+   }
+   request.settled = true;
+   request.resolve({ status, ok: status >= 200 && status < 300, json: async () => payload });
+  },
   respondImage(index,status=200,type='image/png'){
    const blob=new Blob(['synthetic cover bytes'],{type});
    requests[index].settled=true;
    requests[index].resolve({status,ok:status>=200&&status<300,headers:new Headers({'Content-Type':type,'Content-Length':String(blob.size)}),blob:async()=>blob});
   },
-  runTimers(delay){const pending=timers.filter(timer=>!timer.cleared&&(delay===undefined||timer.delay===delay));for(const timer of pending){timer.cleared=true;timer.handler();}},
-  runDueTimers(){const pending=timers.filter(timer=>!timer.cleared&&timer.createdAt+timer.delay<=now());for(const timer of pending){timer.cleared=true;timer.handler();}},
+  runTimers(delay) { runPendingTimers(timer => delay === undefined || timer.delay === delay); },
+  runDueTimers() { runPendingTimers(timer => timer.createdAt + timer.delay <= now()); },
   query(selector){return document.querySelector(selector);},queryAll(selector){return document.querySelectorAll(selector);}
  };
 }
-module.exports={deferredScripts,html,parseMarkup,descendants,hasClass,nodeText,harness,deferred,flush};
+module.exports = {
+  deferredScripts, html, parseMarkup, descendants, hasClass, nodeText,
+  harness, deferred, flush, sessionMetadata
+};

@@ -8,6 +8,7 @@ function createCollectionActions() {
   const undoBanner = $('collectionUndo');
   if (!toggle || !editor || !form || !feedback || !undoBanner) return null;
 
+  // Keep the revision the user saw when checking each game, even across filters.
   const selection = new Map();
   let filtered = [];
   let selecting = false;
@@ -31,6 +32,7 @@ function createCollectionActions() {
       control.disabled = saving;
     }
 
+    // The 3D carousel shares one checkbox for whichever case is in front.
     const active = selecting && $('grid').querySelector('.theme3d-case[aria-current="true"]');
     const current = $('bulkCurrentGame');
     const checkbox = $('bulkCurrentCheckbox');
@@ -64,6 +66,8 @@ function createCollectionActions() {
   function setEntries(entries) {
     filtered = entries;
     if (selection.size) {
+      // Only a missing or changed record invalidates a selection. Compare against
+      // the full collection so a search cannot silently drop hidden games.
       const revisions = new Map(games.map(game => [game.id, game.revision]));
       let changed = false;
       for (const [id, revision] of selection) {
@@ -135,12 +139,20 @@ function createCollectionActions() {
       return;
     }
 
-    await applyBulkChange({ action: 'collection-bulk-edit', games: records, confirmed: true, delta: true,
-      ...(status ? { status } : {}), ...(edition ? { edition } : {}) }, 'Zapisano edycję zbiorczą', 'Bulk changes saved');
+    await applyBulkChange({
+      action: 'collection-bulk-edit',
+      games: records,
+      confirmed: true,
+      delta: true,
+      ...(status ? { status } : {}),
+      ...(edition ? { edition } : {}),
+    }, 'Zapisano edycję zbiorczą', 'Bulk changes saved');
   }
 
   async function deleteBulk() {
     if (!selecting || saving || !selection.size || !privateViewUsable()) return;
+    // Confirmation covers exactly these IDs and revisions. The collection
+    // or the active session can change while the dialog is open.
     const generation = sessionGeneration;
     const records = [...selection];
     if (!await confirmGameDeletion(null, { count: records.length, focusTarget: deleteButton })) return;
@@ -171,6 +183,7 @@ function createCollectionActions() {
     } catch (error) {
       if (ignoredSessionError(error) || generation !== sessionGeneration) return;
       if (error.status === 409 || uncertainCollectionWrite(error)) {
+        // The server may already have applied the change. Reload before retrying.
         await apiRequest('GET', undefined, generation, { reloadCollection: true }).catch(() => {});
       }
       if (generation === sessionGeneration && !logoutPending) bulkMessage(...uiErrorText(error));
@@ -194,7 +207,10 @@ function createCollectionActions() {
   function offerUndo(result, polish, english, fromDuplicates = false) {
     const grant = result?.undo;
     const serverNow = result?.session?.serverNow;
-    const ttl = Math.min(30000, (grant?.expiresAt - (Number.isSafeInteger(serverNow) ? serverNow : Date.now() / 1000)) * 1000);
+    // Use the server clock for the initial window, then measure elapsed time
+    // locally. The banner and the dialog share one single-use undo token.
+    const nowSeconds = Number.isSafeInteger(serverNow) ? serverNow : Date.now() / 1000;
+    const ttl = Math.min(30000, (grant?.expiresAt - nowSeconds) * 1000);
     if (typeof grant?.token !== 'string' || !grant.token || !Number.isSafeInteger(grant.expiresAt) || ttl <= 0) {
       notify(polish, english);
       return;
@@ -225,7 +241,10 @@ function createCollectionActions() {
   async function useUndo() {
     const record = undo;
     if (!record || record.pending || !privateViewUsable()) return;
-    if (sessionElapsed(record.clock) >= record.ttl) { clearUndo(); return; }
+    if (sessionElapsed(record.clock) >= record.ttl) {
+      clearUndo();
+      return;
+    }
     const generation = sessionGeneration;
     record.pending = true;
     $('collectionUndoButton').disabled = true;

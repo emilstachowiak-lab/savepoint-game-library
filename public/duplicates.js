@@ -35,6 +35,8 @@
       && validGame(pair.right) && pair.left.id !== pair.right.id;
   }
 
+  // Scan a snapshot in a worker when possible. The main-thread fallback
+  // yields between pages so the dialog can still process a close request.
   async function createScanner(games) {
     const input = games.map(({ id, revision, title, platform }) => ({ id, revision, title, platform }));
     const source = './duplicate-candidates.mjs?v=20261203';
@@ -76,7 +78,10 @@
     return {
       next(position) {
         return new Promise((resolve, reject) => {
-          if (closed || request) { reject(new Error('Duplicate scan unavailable')); return; }
+          if (closed || request) {
+            reject(new Error('Duplicate scan unavailable'));
+            return;
+          }
           request = { resolve, reject };
           try { worker.postMessage({ position }); } catch { close(); }
         });
@@ -357,10 +362,15 @@
         'The collection changed during the scan. Start the scan again.', true);
     }
 
+    // A scan can spend its comparison budget without finding any pairs.
+    // Skip empty pages until a pair appears or the cursor reaches the end.
     async function readCandidatePage(view, games) {
       if (!view.local) {
         const scanner = await createScanner(games);
-        if (!current(view)) { scanner.close(); return null; }
+        if (!current(view)) {
+          scanner.close();
+          return null;
+        }
         view.local = { scanner, page: null };
       }
       const local = view.local;
@@ -410,7 +420,10 @@
           if (!Array.isArray(result?.pairs) || !result.pairs.every(validPair)) {
             throw new Error('Invalid duplicate scan response');
           }
-          const next = page ? page.next : typeof result.cursor === 'string' && result.cursor ? result.cursor : null;
+          // Local scans use a position in the snapshot. Server scans return
+          // an opaque cursor that must be sent back unchanged.
+          const serverCursor = typeof result.cursor === 'string' && result.cursor ? result.cursor : null;
+          const next = page ? page.next : serverCursor;
           const invalidContinuation = !page && ((result.limited === true && !next) || (next && next === view.cursor));
           if (invalidContinuation) throw new Error('Invalid duplicate scan cursor');
           // A failed request must leave its page available for an explicit retry.

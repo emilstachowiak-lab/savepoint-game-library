@@ -1,5 +1,5 @@
-// Wire the page controls to the session, collection transfer and Aero scripts.
-// The browser's legacy collection is available for migration or recovery.
+// Connect session state, collection data and page controls across themes.
+// Legacy browser storage remains available for migration or recovery.
 const $ = id => document.getElementById(id);
 const LEGACY_KEY = 'savepoint-library-v1';
 let games = [];
@@ -934,6 +934,8 @@ function refreshCoverflowTheme() {
   if (!$('appShell').hidden && privateViewUsable()) render();
 }
 
+// Return true while the 3D view owns the grid, including during module load.
+// A failed import lets render() fall back to ordinary cards.
 function renderCoverflow(grid, list, platform, platforms) {
   if (!list.length || coverflowUnavailable) {
     destroyCoverflow();
@@ -1017,6 +1019,9 @@ function render() {
   $('count').textContent = `${list.length} ${resultUnit}`;
   collectionActions?.setEntries(list);
   const grid = $('grid');
+
+  // Keep a bounded cache of cards hidden by filters. Set iteration evicts
+  // the oldest detached cards first when the collection is large.
   function retainDetachedCards(visibleEntries) {
     if (!largeGrid) return;
     const visible = new Set(visibleEntries);
@@ -1071,6 +1076,7 @@ function render() {
   const wanted = new Set(list.map(entry => entry.card).filter(Boolean));
   for (const child of [...grid.children]) if (!wanted.has(child)) child.remove();
 
+  // A new render or a session lock invalidates any queued animation frame.
   function mountCards(start) {
     if (version !== gridRenderVersion || privacySuspended || logoutPending) return;
     const end = largeGrid ? Math.min(start + GRID_BATCH_SIZE, list.length) : list.length;
@@ -1946,6 +1952,7 @@ function resolveDeleteConfirmation(confirmed) {
   }
 }
 function confirmGameDeletion(game, { count, focusTarget = document.activeElement } = {}) {
+  // Older markup cannot describe a bulk deletion. It must never authorize one.
   if (count && !$('bulkDeleteGameDetails')) return Promise.resolve(false);
   aiImportController?.close();
   duplicatesController?.close();
@@ -1992,6 +1999,8 @@ window.editGame = id => {
   if (game) openModal(game);
 };
 const pendingGameDeletes = new Set();
+// An unreadable success response can leave the outcome as uncertain as a
+// timeout. Reload before checking whether the intended change took effect.
 function uncertainCollectionWrite(error) {
   return error.timeout || error instanceof TypeError || [200, 500, 502, 503, 504].includes(error.status);
 }

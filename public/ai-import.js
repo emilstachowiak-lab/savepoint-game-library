@@ -48,6 +48,8 @@
     return btoa(binary);
   }
 
+  // Read only a bounded header so oversized photos can be rejected before
+  // allocating a full bitmap. JPEG dimensions may follow metadata segments.
   async function photoDimensions(file) {
     if (typeof file.slice !== 'function') return null;
     const bytes = new Uint8Array(await file.slice(0, MAX_PHOTO_HEADER_BYTES).arrayBuffer());
@@ -78,10 +80,12 @@
     while (offset + 8 < bytes.length && bytes[offset] === 255) {
       while (bytes[offset] === 255) offset++;
       const marker = bytes[offset++];
-      if (marker === 218 || marker === 217 || offset + 2 > bytes.length) break;
+      // Stop at the start of compressed scan data or the end of the image.
+      if (marker === 0xda || marker === 0xd9 || offset + 2 > bytes.length) break;
       const size = view.getUint16(offset);
       if (size < 2) break;
-      if (size >= 8 && offset + 7 <= bytes.length && marker >= 192 && marker <= 207 && ![196, 200, 204].includes(marker)) {
+      const startOfFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
+      if (size >= 8 && offset + 7 <= bytes.length && startOfFrame) {
         return { type: 'image/jpeg', width: view.getUint16(offset + 5), height: view.getUint16(offset + 3) };
       }
       offset += size;
@@ -1046,6 +1050,8 @@
           const lifetime = Number.isInteger(start.expiresIn) && start.expiresIn > 0 ? start.expiresIn : 900;
           upload = { id: start.uploadId, offset: 0, chunkBytes, expires: Date.now() + lifetime * 1000 };
         }
+        // Resume at the last acknowledged byte in the JPEG. Base64 only
+        // affects the wire size and never advances the upload offset.
         while (upload.offset < photo.bytes.length) {
           guard(token);
           const { id, offset, chunkBytes } = upload;
@@ -1065,7 +1071,8 @@
         status('Rozpoznaję gry i dobieram okładki…', 'Identifying games and finding covers…');
         const result = await request({ action: 'ai-recognize', uploadId: upload.id }, token);
         upload = null;
-        if (!Array.isArray(result.candidates) || result.candidates.length > MAX_GAMES || result.candidates.some(item => !item || typeof item !== 'object')) {
+        if (!Array.isArray(result.candidates) || result.candidates.length > MAX_GAMES
+            || result.candidates.some(item => !item || typeof item !== 'object')) {
           throw failure('Otrzymano niepoprawny wynik rozpoznawania.', 'The identification result was invalid.');
         }
         rows = result.candidates.map(buildCandidateRow);
@@ -1105,16 +1112,24 @@
         const cover = row.cover.value.trim();
         const coverUrl = coverAddress(cover, true);
         const controls = /[\u0000-\u001f\u007f\ud800-\udfff]/u;
-        const invalid = !title || Array.from(title).length > 255 || bytes(title) > 1020 || controls.test(title) ? row.title
-          : !platform || Array.from(platform.replace(/,\s*/g, ',')).length > 400 || controls.test(platform) ? row.platform : null;
+        // Report the first invalid field in form order. The server can omit
+        // spaces after separators to fit a long platform list.
+        let invalid = null;
+        if (!title || Array.from(title).length > 255 || bytes(title) > 1020 || controls.test(title)) {
+          invalid = row.title;
+        } else if (!platform || Array.from(platform.replace(/,\s*/g, ',')).length > 400 || controls.test(platform)) {
+          invalid = row.platform;
+        }
         if (invalid) {
           invalid.setCustomValidity(text('Uzupełnij poprawny tytuł i platformę. Skróć zbyt długie wartości.', 'Enter a valid title and platform. Shorten values that are too long.'));
-          invalid.reportValidity(); invalid.focus();
+          invalid.reportValidity();
+          invalid.focus();
           throw failure('Popraw zaznaczone gry przed dodaniem.', 'Correct the selected games before adding them.');
         }
         if (cover && !coverUrl) {
           row.cover.setCustomValidity(text('Podaj poprawny adres HTTPS bez danych logowania albo pozostaw pole puste.', 'Enter a valid HTTPS URL without credentials, or leave this field blank.'));
-          row.cover.reportValidity(); row.cover.focus();
+          row.cover.reportValidity();
+          row.cover.focus();
           throw failure('Popraw adres okładki przed dodaniem.', 'Correct the cover URL before adding games.');
         }
         return { id: row.id, title, platform, edition: row.edition.value, status: row.status.value, coverUrl, createdAt: row.createdAt };

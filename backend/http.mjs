@@ -26,6 +26,9 @@ export class ApiError extends Error {
 export function fail(status, id, extra, retry) {
   throw new ApiError(status, id, extra, retry);
 }
+
+// A false guard trips a named CHECK constraint and rolls back the entire D1 batch.
+// The constraint name lets callers distinguish a failed guard from a database outage.
 export const failedCheck = error => String(error?.message).includes('savepoint_transaction_check');
 export function check(db, condition, ...values) {
   return sql(db, `INSERT INTO transaction_checks(failure) SELECT 'failed' WHERE NOT (${condition})`, ...values);
@@ -95,6 +98,7 @@ export function parseJson(bytes, id, accept, status = 400) {
   try {
     const result = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
     if (!accept(result)) fail(status, id);
+    // Valid UTF-8 can still contain JSON escapes for lone surrogates in keys or values.
     const visit = (value, depth = 1) => {
       if (typeof value === 'string' && !value.isWellFormed()) fail(status, id);
       if (value && typeof value === 'object') {

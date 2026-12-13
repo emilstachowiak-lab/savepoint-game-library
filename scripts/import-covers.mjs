@@ -13,6 +13,8 @@ if (!directory || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket ?? '')
 const root = resolve(directory);
 let wranglerCommand = ['npx'];
 if (process.platform === 'win32') {
+  // Invoke the npm CLI through Node so paths stay separate arguments
+  // without passing through the Windows command shell.
   const directories = new Set([dirname(process.execPath), ...(process.env.PATH ?? '').split(delimiter).filter(Boolean)]);
   wranglerCommand = [];
   for (const bin of directories) {
@@ -39,8 +41,8 @@ for (const entry of await readdir(root, { withFileTypes: true })) {
     continue;
   }
   const [command, ...commandArgs] = wranglerCommand;
-  // Wrangler exposes standard metadata fields for both local and remote
-  // objects. Send the actual validated bytes and name their validation version.
+  // Pipe the bytes we validated. The cover API reads the validation version
+  // from Content-Disposition when checking objects imported through Wrangler.
   const result = spawnSync(command,
     [...commandArgs, 'wrangler@4', 'r2', 'object', 'put', bucket + '/covers/' + entry.name,
       '--pipe', '--content-type', image.type, '--content-disposition', IMPORTED_COVER_DISPOSITION, option],

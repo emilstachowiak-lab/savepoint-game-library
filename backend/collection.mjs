@@ -222,6 +222,8 @@ function validateBulkSelection({ confirmed, games }, invalid) {
   }
 }
 
+// Each selected ID is unique. Checking every revision in the write batch makes
+// one stale or missing game cancel the entire edit or deletion.
 async function applyBulkChange(db, session, refs, count, commands) {
   try {
     return await db.batch([
@@ -271,14 +273,18 @@ async function bulkDeleteGames(db, session, body, snapshot) {
   return body.delta === true ? { deletedIds: games.map(([id]) => id) } : snapshot();
 }
 
+// Preserve legacy import IDs by hashing PHP's byte-counted strings and the
+// original row index, even when the file is split into groups of rows.
 function phpSerialize(value) {
   if (value === null) return 'N;';
   if (typeof value === 'boolean') return value ? 'b:1;' : 'b:0;';
   if (typeof value === 'number') return `${Number.isSafeInteger(value) ? 'i' : 'd'}:${value};`;
   if (typeof value === 'string') return `s:${encoder.encode(value).length}:"${value}";`;
   const entries = Object.entries(value);
-  const items = entries.map(([key, item]) => phpSerialize(/^-?(?:0|[1-9][0-9]*)$/.test(key) && Number.isSafeInteger(Number(key))
-    ? Number(key) : key) + phpSerialize(item));
+  const items = entries.map(([key, item]) => {
+    const integerKey = /^-?(?:0|[1-9][0-9]*)$/.test(key) && Number.isSafeInteger(Number(key));
+    return phpSerialize(integerKey ? Number(key) : key) + phpSerialize(item);
+  });
   return `a:${entries.length}:{${items.join('')}}`;
 }
 
@@ -324,6 +330,9 @@ function groups(games) {
 
 const fields = columns.map((_, index) => `json_extract(value, '$[${index}]')`).join(',');
 const matches = columns.map(key => `games.${key} = excluded.${key} COLLATE BINARY`).join(' AND ');
+// Identical rows are safe to replay. Different data for the same ID triggers
+// the revision column's NOT NULL constraint to roll back the entire import.
+const importConflictClause = `ON CONFLICT(id) DO UPDATE SET revision = NULL WHERE NOT (${matches})`;
 const readFullCollection = async db => ({ games: await listGames(db) });
 
 export async function insertGames(db, session, games, mode, {
@@ -342,7 +351,7 @@ export async function insertGames(db, session, games, mode, {
   for (const data of groups(games)) {
     commands.push(sql(db, `INSERT INTO games(${columns.join(',')})
       SELECT ${fields} FROM json_each(?) WHERE true
-      ON CONFLICT(id) DO UPDATE SET revision = NULL WHERE NOT (${matches})`, data));
+      ${importConflictClause}`, data));
     inserts.push(commands.length);
     commands.push(db.prepare('SELECT changes() AS inserted'));
     if (uploadId) commands.push(sql(db, 'UPDATE uploads SET inserted = inserted + changes() WHERE id = ?', uploadId));
@@ -384,7 +393,7 @@ async function finishRowUpload(db, session, state) {
   commands.push(check(db, `NOT EXISTS(SELECT 1 ${selected} GROUP BY json_extract(value, '$[0]') COLLATE NOCASE HAVING count(*) > 1)`, state.id));
   if (mode === 'replace') commands.push(db.prepare('DELETE FROM collection_undo'), db.prepare('DELETE FROM games'));
   commands.push(sql(db, `INSERT INTO games(${columns.join(',')}) SELECT ${fields} ${selected}
-    ON CONFLICT(id) DO UPDATE SET revision = NULL WHERE NOT (${matches})`, state.id),
+    ${importConflictClause}`, state.id),
   sql(db, "UPDATE uploads SET inserted = changes(), state = 'done', expires = ? WHERE id = ?",
     now() + collectionReceiptSeconds, state.id),
   sql(db, 'DELETE FROM upload_chunks WHERE upload_id = ?', state.id),

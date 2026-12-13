@@ -86,7 +86,9 @@ export async function aiAction(db, env, request, session, action, body) {
       await finishPhoto(db, session, claim, result);
       return result;
     } catch (error) {
-      await releasePhoto(db, session, claim, error instanceof ApiError && [401, 422].includes(error.status)).catch(() => {});
+      // Keep the uploaded bytes for retries after transient provider failures.
+      const discard = error instanceof ApiError && [401, 422].includes(error.status);
+      await releasePhoto(db, session, claim, discard).catch(() => {});
       throw error;
     }
   }

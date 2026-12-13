@@ -1,3 +1,12 @@
+// The browser worker and the server use the same ordering and cursor format.
+// Keep phase values stable because a saved cursor can outlive a deployment.
+const EXACT = 0;
+const ABBREVIATION = 1;
+const SIMILARITY = 2;
+const MAX_PAIRS_PER_PAGE = 32;
+const MAX_COMPARISONS_PER_PAGE = 15000;
+const MAX_SPELLING_LENGTH = 80;
+
 const encoder = new TextEncoder();
 const roman = new Map('i ii iii iv v vi vii viii ix x xi xii xiii xiv xv xvi xvii xviii xix xx'
   .split(' ').map((value, index) => [value, String(index + 1)]));
@@ -14,6 +23,8 @@ const regionalNames = [
   ['fatal frame', 'project zero'],
 ];
 
+// Normalize sequel numbers for fuzzy matching. A leading Roman numeral may
+// be part of a name, and a chapter label is redundant only before a number.
 function tokens(title) {
   const words = title.normalize('NFD').toLowerCase()
     .replace(/(?<=\p{Script=Latin})\p{M}+/gu, '').replace(/ł/g, 'l')
@@ -62,6 +73,8 @@ function splitTitle(title) {
   return separator ? [title.slice(0, separator.index), title.slice(separator.index + separator[0].length)] : [title];
 }
 
+// A manual duplicate warning requires the same normalized title and platform
+// set. Keep punctuation and accents here, unlike the broader scan below.
 export function exactDuplicateKey(game) {
   if (typeof game?.title !== 'string') return '';
   const title = game.title.trim().replace(/\s+/gu, ' ').toLowerCase().normalize('NFC');
@@ -91,9 +104,12 @@ function profile(game) {
   const short = shortForms(abbrevWords);
   const expansion = new Set(expansions);
   const shapes = list => new Set([...list].filter(value => /\d/.test(value)).map(value => value.replace(/\d+/g, '#')));
-  return { game, exact: exactDuplicateKey(game), compact, base, words: relevant, numbers, short, expansion, regional: regionalKey(words),
+  return {
+    game, exact: exactDuplicateKey(game), compact, base, words: relevant, numbers,
+    short, expansion, regional: regionalKey(words),
     spelling: spellingKeys(compact),
-    shortShapes: shapes(short), expansionShapes: shapes(expansion) };
+    shortShapes: shapes(short), expansionShapes: shapes(expansion),
+  };
 }
 
 function regionalKey(words) {
@@ -106,9 +122,9 @@ function regionalKey(words) {
 }
 
 function spellingKeys(compact) {
-  if (compact.length < 4 || compact.length > 80 || !/^[a-z\d]+$/.test(compact)) return [];
-  // Deletions in a short prefix put neighboring spellings in the same index
-  // even when a typo changes both of the old prefix/suffix keys.
+  if (compact.length < 4 || compact.length > MAX_SPELLING_LENGTH || !/^[a-z\d]+$/.test(compact)) return [];
+  // Index variants with letters removed so a typo near the start can still
+  // yield a candidate. The distance check later compares the full titles.
   const prefix = compact.slice(0, 7);
   const keys = new Set([prefix]);
   for (let first = 0; first < prefix.length; first++) {
@@ -121,12 +137,14 @@ function spellingKeys(compact) {
   return [...keys];
 }
 
-function keys(item, index, phase) {
-  if (phase === 1) {
-    const list = index ? [...item.expansion].map(form => 'expansion:' + form) : [];
+// Indexing and lookup use complementary keys. A short title can look up an
+// expansion even when the expanded title would never produce the reverse hit.
+function keys(item, buildingIndex, phase) {
+  if (phase === ABBREVIATION) {
+    const list = buildingIndex ? [...item.expansion].map(form => 'expansion:' + form) : [];
     for (const form of item.short) {
       const alternate = form !== item.compact;
-      if (index) {
+      if (buildingIndex) {
         list.push('literal:' + form);
         if (alternate) list.push('alternate:' + form);
       } else {
@@ -146,7 +164,8 @@ function keys(item, index, phase) {
   }
   const any = base.map(value => 'any:' + value);
   const exact = base.map(value => 'number:' + item.numbers + ':' + value);
-  if (index) return [...any, ...exact];
+  if (buildingIndex) return [...any, ...exact];
+  // A numbered title may match an unnumbered title or the same sequel.
   return item.numbers ? [...exact, ...base.map(value => 'number::' + value)] : any;
 }
 
@@ -154,7 +173,9 @@ const changedNumber = (a, b) => a.numbers && b.numbers && a.numbers !== b.number
 const abbreviates = (a, b) => a.compact !== b.compact && !changedNumber(a, b)
   && a.short.some(form => b.short.includes(form) || b.expansion.has(form));
 
-const distanceRows = [new Uint8Array(81), new Uint8Array(81)];
+// Banded Levenshtein distance needs just two rows and a column for the empty
+// prefix. Comparisons are synchronous, so a scan can reuse both buffers.
+const distanceRows = [new Uint8Array(MAX_SPELLING_LENGTH + 1), new Uint8Array(MAX_SPELLING_LENGTH + 1)];
 function withinEditDistance(a, b, limit) {
   const outside = limit + 1;
   let [previous, row] = distanceRows;
@@ -190,7 +211,7 @@ function similar(a, b) {
     || shared === Math.min(a.words.size, b.words.size))) return true;
   const length = Math.max(a.compact.length, b.compact.length);
   const tolerance = length >= 12 ? 2 : 1;
-  return length >= 5 && length <= 80 && Math.abs(a.compact.length - b.compact.length) <= tolerance
+  return length >= 5 && length <= MAX_SPELLING_LENGTH && Math.abs(a.compact.length - b.compact.length) <= tolerance
     && /^[a-z\d]+$/.test(a.compact) && /^[a-z\d]+$/.test(b.compact)
     && withinEditDistance(a.compact, b.compact, tolerance);
 }
@@ -207,7 +228,7 @@ function firstIndexAtLeast(values, minimum) {
   return start;
 }
 
-export function createCandidateScan(games, maxPairs = 32) {
+export function createCandidateScan(games, maxPairs = MAX_PAIRS_PER_PAGE) {
   const all = games.map(profile);
   const byExactKey = all.filter(item => item.exact)
     .sort((a, b) => compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
@@ -215,7 +236,8 @@ export function createCandidateScan(games, maxPairs = 32) {
     .sort((a, b) => compare(a.compact, b.compact) || compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
   const hasFuzzyCandidates = profiles.length > 1 && (!profiles[0].exact
     || profiles.some(item => item.exact !== profiles[0].exact));
-  const pairLimit = Number.isSafeInteger(maxPairs) ? Math.min(32, Math.max(1, maxPairs)) : 32;
+  const pairLimit = Number.isSafeInteger(maxPairs)
+    ? Math.min(MAX_PAIRS_PER_PAGE, Math.max(1, maxPairs)) : MAX_PAIRS_PER_PAGE;
 
   // Fuzzy posting lists use profile order, so each run of exact duplicates
   // can be skipped with a binary search during the later passes.
@@ -243,29 +265,32 @@ export function createCandidateScan(games, maxPairs = 32) {
     return index;
   }
 
+  // [phase, left, right] identifies the first unprocessed pair. A page may
+  // reach its comparison budget with zero matches, so only null ends a scan.
   return function read(position) {
     const pairs = [];
     let compared = 0;
-    let [phase, startLeft, startRight] = position ?? [0, 0, 0];
-    if (phase === 0) {
+    let [phase, startLeft, startRight] = position ?? [EXACT, 0, 0];
+    if (phase === EXACT) {
       // Emit pairs from contiguous exact-key groups without flattening those
       // groups into an intermediate array of all possible pairs.
       for (let left = startLeft; left < byExactKey.length; left++, startRight = 0) {
         const first = byExactKey[left];
         for (let right = Math.max(left + 1, startRight); byExactKey[right]?.exact === first.exact; right++) {
-          if (pairs.length === pairLimit) return { pairs, next: [0, left, right] };
+          if (pairs.length === pairLimit) return { pairs, next: [EXACT, left, right] };
           pairs.push([first.game, byExactKey[right].game]);
         }
       }
-      if (pairs.length || !hasFuzzyCandidates) return { pairs, next: hasFuzzyCandidates ? [1, 0, 0] : null };
-      phase = 1;
+      if (pairs.length || !hasFuzzyCandidates) return { pairs, next: hasFuzzyCandidates ? [ABBREVIATION, 0, 0] : null };
+      phase = ABBREVIATION;
       startLeft = startRight = 0;
     }
-    for (; phase < 3; phase++) {
+    for (; phase <= SIMILARITY; phase++) {
       const index = indexFor(phase);
       for (let left = startLeft; left < profiles.length; left++, startRight = 0) {
         const first = profiles[left];
-        const minimum = phase === 1 ? startRight : Math.max(left + 1, startRight);
+        // Abbreviations are directional. Similarity needs only one ordering.
+        const minimum = phase === ABBREVIATION ? startRight : Math.max(left + 1, startRight);
         const adjacent = new Set();
         for (const key of keys(first, false, phase)) {
           const candidates = index.get(key);
@@ -279,10 +304,10 @@ export function createCandidateScan(games, maxPairs = 32) {
           }
         }
         for (const right of [...adjacent].sort((a, b) => a - b)) {
-          if (compared++ >= 15000) return { pairs, next: [phase, left, right] };
+          if (compared++ >= MAX_COMPARISONS_PER_PAGE) return { pairs, next: [phase, left, right] };
           const second = profiles[right];
-          if (phase === 1) {
-            if (!abbreviates(first, second) || right < left && abbreviates(second, first)) continue;
+          if (phase === ABBREVIATION) {
+            if (!abbreviates(first, second) || (right < left && abbreviates(second, first))) continue;
           } else if (abbreviates(first, second) || abbreviates(second, first) || !similar(first, second)) continue;
           if (pairs.length === pairLimit) return { pairs, next: [phase, left, right] };
           pairs.push(right < left ? [second.game, first.game] : [first.game, second.game]);

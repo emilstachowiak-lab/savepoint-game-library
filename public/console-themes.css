@@ -238,8 +238,7 @@ html[data-theme="p2"] .session-warning { border-color: #9b8d4e; background: #302
   html[data-theme="p2"] .filter-search { grid-column: auto; }
 }
 
-/* Dream preserves the approved Dreamcast-inspired dotted desktop, warm accent
-   and circular navigation. Native cards retain every cover and data action. */
+/* Dream assigns each circular navigation button a color by its DOM position. */
 html[data-theme="dream"] {
   --skin-font: Arial, Helvetica, sans-serif;
   --skin-desktop: radial-gradient(circle, #c5cbd3 1px, transparent 1.5px) 0 0 / 13px 13px, linear-gradient(125deg, #e3e8ed, #fff 45%, #d8e0e8);
@@ -308,8 +307,8 @@ html[data-theme="dream"] .auth-brand { background: linear-gradient(#fff, #e9f1f8
 html[data-theme="dream"] :is(.auth-brand-title, .auth-brand h2) { color: #41577b; }
 html[data-theme="dream"] :is(.auth-brand-eyebrow, .auth-brand-description) { color: #5d687a; }
 
-/* GC carries the approved charcoal and lavender cube identity into real
-   collection navigation, while authentication keeps its original form grid. */
+/* GC reserves the first grid column for navigation. Keep this grid scoped
+   to the collection so the sign-in form can use its own layout. */
 html[data-theme="gc"] {
   --skin-font: "Trebuchet MS", Arial, sans-serif;
   --skin-desktop: radial-gradient(ellipse at 50% 25%, #4e3985, #211c39 58%, #0e0e16);
@@ -388,8 +387,8 @@ html[data-theme="gc"] :is(.toolbar select option, .field select option, .auth-la
 html[data-theme="gc"] .platform-option input { accent-color: #c1b3ed; }
 html[data-theme="gc"] :is(button, input, select, a):focus-visible { outline-color: #d8c4ff; }
 
-/* Like to Play uses the approved Wii-inspired television channels. The native
-   navigation becomes a bottom band; the data and editor DOM remain unchanged. */
+/* Like to Play places navigation below the channel grid using flex order.
+   The keyboard tab sequence still follows the shared DOM order. */
 html[data-theme="play"] {
   --skin-font: "Trebuchet MS", Arial, sans-serif;
   --skin-desktop: repeating-linear-gradient(0deg, #eef0f1 0 2px, #e6e8ea 2px 3px);
@@ -588,8 +587,8 @@ html[data-theme="x"] :is(.modal-head, .app-menu-title) { background: var(--skin-
 html[data-theme="x"] :is(.toolbar input, .toolbar select, .field input, .field select, .auth-field input, .appearance-picker select, .auth-language select) { background: var(--skin-field); color: var(--skin-ink); color-scheme: dark; }
 html[data-theme="x"] :is(.toolbar select option, .field select option, .auth-language select option, .appearance-picker select option) { background: #080e06; color: #e5f3d2; }
 
-/* X360 reuses the approved pre-NXE Blades silhouette. The three side blades
-   are real commands, and all collection data retains its original controls. */
+/* X360 lays out navigation as vertical blades. On narrow screens the same
+   buttons return to horizontal text and their original order. */
 html[data-theme="x360"] {
   --skin-font: "Trebuchet MS", "Segoe UI", Arial, sans-serif;
   --skin-desktop: radial-gradient(ellipse at 50% 32%, #efeee6, #bfc7c4 45%, #5b6e68 100%);

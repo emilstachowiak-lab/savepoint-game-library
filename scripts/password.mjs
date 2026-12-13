@@ -8,12 +8,15 @@ if (!stdin.isTTY || !stdout.isTTY) {
   console.error('Run this script in an interactive terminal.');
   process.exit(1);
 }
+// Send the prompt directly to stdout and discard readline's echo so the
+// password never appears in the terminal.
 const muted = new Writable({ write(_chunk, _encoding, done) { done(); } });
 const input = createInterface({ input: stdin, output: muted, terminal: true });
 try {
   stdout.write('Enter your Savepoint password (input is hidden): ');
   const password = await input.question('');
   stdout.write('\n');
+  // Count Unicode code points for the minimum and UTF-8 bytes for the API limit.
   if ([...password].length < 16 || encoder.encode(password).length > 1024) {
     throw new Error('Use a password with at least 16 characters and at most 1024 UTF-8 bytes.');
   }

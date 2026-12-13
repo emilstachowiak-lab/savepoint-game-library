@@ -10,6 +10,8 @@ const model = 'gemini-3.5-flash-lite';
 export const enabled = env => env.AI_ENABLED === 'true' && /^[^\x00-\x20\x7f]{20,1024}$/.test(env.GEMINI_API_KEY ?? '')
   && /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[0-9]+(?:-[a-z0-9]+)*)*$/.test(env.GEMINI_MODEL ?? model);
 
+// Each operation has a shared hourly quota across sessions. Reserve a slot
+// atomically before generation so provider retries use the same slot.
 export async function admit(db, env, budget) {
   const time = now();
   const hour = time - time % 3600;
