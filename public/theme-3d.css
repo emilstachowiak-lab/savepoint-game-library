@@ -215,7 +215,7 @@ html[data-theme="3d"] #appShell .empty {
   color: var(--text);
 }
 
-html[data-theme="3d"] #appShell :is(.footer, .footer-actions) {
+html[data-theme="3d"] #appShell .footer {
   border-color: var(--line);
   box-shadow: none;
 }
@@ -722,7 +722,7 @@ html[data-theme="3d"] #authScreen .auth-body {
   background: #211824;
 }
 
-html[data-theme="3d"] #authScreen :is(.auth-intro, .auth-help, .filter-label) {
+html[data-theme="3d"] #authScreen :is(.auth-intro, .filter-label) {
   color: var(--muted);
 }
 

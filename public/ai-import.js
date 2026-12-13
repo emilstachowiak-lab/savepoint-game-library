@@ -478,7 +478,7 @@
       const draftLocked = inProgress || pendingSave !== null;
       const selected = rows.filter(row => row.selected.checked).length;
       nodes.summary.textContent = text(`Wybrane gry: ${selected} z ${rows.length}.`, `Selected games: ${selected} of ${rows.length}.`);
-      nodes.save.disabled = inProgress || !rows.length || !selected || !nodes.confirm.checked;
+      nodes.save.disabled = inProgress || !selected || !nodes.confirm.checked;
       nodes.file.disabled = draftLocked;
       nodes.choose.disabled = draftLocked;
       nodes.cameraButton.disabled = draftLocked;
@@ -490,7 +490,7 @@
         for (const field of row.controls) field.disabled = draftLocked;
         row.duplicate.hidden = !duplicates[index];
       }
-      nodes.confirm.disabled = inProgress || !rows.length || !selected;
+      nodes.confirm.disabled = inProgress || !selected;
       nodes.close.disabled = phase === 'saving';
       nodes.cancel.disabled = phase === 'saving';
       nodes.review.hidden = rows.length === 0;
@@ -896,7 +896,7 @@
       note.textContent = typeof candidate.note === 'string' ? candidate.note.slice(0, 500) : '';
       note.hidden = !note.textContent;
       const remove = label(controlButton(card, 'secondary ai-import-remove'), 'Pomiń tę grę', 'Skip this game');
-      const row = { id: crypto.randomUUID(), createdAt: Date.now(), card, selected, title, platform, edition, status: gameStatus, cover, preview,
+      const row = { id: crypto.randomUUID(), createdAt: Date.now(), selected, title, platform, edition, status: gameStatus, cover, preview,
         duplicate: warning, controls: [selected, title, ...platform.controls, edition, gameStatus, cover, remove] };
       selected.checked = confidence === 'high' && Boolean(title.value.trim() && platform.value.trim());
       selected.addEventListener('change', changed);

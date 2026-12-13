@@ -71,7 +71,7 @@
     <div id="aquariumBackground" aria-hidden="true" data-playing="false" hidden>
       <img class="luna-reef" data-src="assets/luna-reef.webp?v=20261111-luna-1" alt="" decoding="async">
       <div class="luna-bubbles"></div>
-      <div class="luna-fish luna-blue"><span></span></div>
+      <div class="luna-fish"><span></span></div>
       <div class="luna-fish luna-clown"><span></span></div>
       <div class="luna-fish luna-yellow"><span></span></div>
     </div>
@@ -216,10 +216,6 @@ SOFTWARE.
         </symbol>
         <symbol id="ui-icon-check" viewBox="0 0 24 24">
           <path d="M20 6 9 17l-5-5" />
-        </symbol>
-        <symbol id="ui-icon-shield-check" viewBox="0 0 24 24">
-          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-          <path d="m9 12 2 2 4-4" />
         </symbol>
         <symbol id="ui-icon-triangle-alert" viewBox="0 0 24 24">
           <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
@@ -403,7 +399,7 @@ SOFTWARE.
                 </button>
                 <!-- Theme settings stay inside the authenticated menu. The native
                      disclosure handles keyboard interaction once the menu opens. -->
-                <details class="app-menu-theme" id="appMenuTheme">
+                <details id="appMenuTheme">
                   <summary class="app-menu-item theme-menu-summary" id="themeMenuSummary">
                     <span class="app-menu-icon"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-eye"></use></svg></span>
                     <span class="app-menu-copy"><span data-en="Theme">Motyw</span><small data-en="Appearance and background">Wygląd i tło</small></span>

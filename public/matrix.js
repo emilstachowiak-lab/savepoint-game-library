@@ -69,7 +69,7 @@
           const old = previous.get(key);
           const length = 12 + Math.floor(hash(key, 1) * 31);
           streams.push({
-            key, size, spacing, x: (column + 0.5) * spacing,
+            key, size, x: (column + 0.5) * spacing,
             brightness: layer.brightness * (0.72 + hash(key, 2) * 0.28),
             speed: layer.speed * (0.65 + hash(key, 3) * 1.05),
             length, rows: height / size,

@@ -8,7 +8,7 @@ export const sha256 = async value => hex(await crypto.subtle.digest('SHA-256', e
 export const sql = (db, query, ...values) => db.prepare(query).bind(...values);
 export const rows = async statement => (await statement.all()).results;
 export const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-export const textLength = value => [...value].length;
+const textLength = value => [...value].length;
 export const validText = (value, limit) => typeof value === 'string' && value.length > 0
   && textLength(value) <= limit && !/[\x00-\x1f\x7f]/u.test(value) && value.isWellFormed();
 export const isGameId = id => typeof id === 'string' && /^[a-z0-9-]{1,36}$/i.test(id);

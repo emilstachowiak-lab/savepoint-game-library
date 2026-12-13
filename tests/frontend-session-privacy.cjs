@@ -4,7 +4,7 @@
 // fetch. No real credentials, network, database or production data are used.
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
-const { harness, flush, deferred, sessionMetadata } = require('./frontend-dom.cjs');
+const { harness, flush, sessionMetadata } = require('./frontend-dom.cjs');
 const game={id:'privacy-game',title:'Synthetic private game',platform:'PC',edition:'Fizyczne',status:'Do ogrania',coverUrl:'',createdAt:1};
 const BASE=2000000000000;
 function fixture() {

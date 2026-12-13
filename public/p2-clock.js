@@ -59,10 +59,7 @@
         ];
       });
 
-      return {
-        hour, minute, seconds, hourProgress, activeHour, hourAngle, faceAngle,
-        axis, fill: 1 - hourProgress, orbRadius, orbs
-      };
+      return { activeHour, faceAngle, axis, fill: 1 - hourProgress, orbs };
     }
 
     return { model, rotate };

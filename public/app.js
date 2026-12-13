@@ -110,7 +110,7 @@ function readLegacyGames() {
   } catch { return []; }
 }
 // These indicators report connection state and transient collection actions.
-function setConnectionStatus(text, failed = false, english = text) {
+function setConnectionStatus(text, failed, english) {
   const status = $('connectionStatus');
   bindUiText(status, 'innerHTML', `<i class="dot"></i> ${esc(text)}`, `<i class="dot"></i> ${esc(english)}`);
   status.style.borderColor = failed ? '#bd665a' : '';
@@ -380,7 +380,7 @@ function scheduleCoverBackupWorker(delay = 750) {
 }
 // Rebuild the work list on collection replacement. Deduplicate by the raw
 // stored URL because the server uses that string as its backup key.
-function scheduleCoverBackups(collection = getCollectionMetadata()) {
+function scheduleCoverBackups(collection) {
   if (!authenticated || logoutPending || coverBackupCollection === games) return;
   coverBackupCollection = games;
   coverSavedById = new Map(collection.entries.map(entry => [String(entry.game.id), entry]));
@@ -1105,7 +1105,7 @@ function render() {
 // Reference only known SVG symbols from the page's icon sprite.
 const AERO_ICON_NAMES = new Set([
   'library-big', 'gamepad-2', 'circle-check', 'plus', 'search', 'pencil', 'trash-2',
-  'disc-3', 'download', 'upload', 'log-out', 'external-link', 'x', 'check', 'shield-check',
+  'disc-3', 'download', 'upload', 'log-out', 'external-link', 'x', 'check',
   'triangle-alert', 'search-x', 'circle', 'play', 'eye', 'eye-off', 'menu', 'chevron-down'
 ]);
 function aeroIcon(name) {
@@ -1429,19 +1429,18 @@ function showLogin() {
   setUiText($('captchaStatus'), 'Przygotowuję automatyczną weryfikację…', 'Preparing automatic verification…');
   $('loginUsername').focus();
 }
-function showAuthError(message, connectionError = false, english) {
+function showConnectionError(message, english) {
   closeAppMenu();
   setLoginPasswordVisibility(false);
   clearSessionCaptcha();
   $('loginButton').disabled = true;
   $('appShell').hidden = true;
   $('authScreen').hidden = false;
-  setUiText($('authTitle'), connectionError ? 'Brak połączenia z aplikacją' : 'Nie udało się zalogować',
-    connectionError ? 'Could not connect to the application' : 'Could not sign in');
+  setUiText($('authTitle'), 'Brak połączenia z aplikacją', 'Could not connect to the application');
   setUiText($('authIntro'), '');
   $('loginForm').hidden = true;
   setUiText($('authMessage'), message, english);
-  $('retryConnection').hidden = !connectionError;
+  $('retryConnection').hidden = false;
 }
 // Logout and expiry clear collection records, rendered cards, form drafts,
 // search options, and previews. Cancel view timers and image work as well.
@@ -1501,7 +1500,7 @@ function handleSessionExpired(payload) {
   clearPrivateData();
   showLogin();
   if (hasCaptchaChallenge(payload?.captcha)) prepareCaptcha(payload.captcha);
-  else showAuthError('Sesja wygasła. Połącz się ponownie, aby się zalogować.', true,
+  else showConnectionError('Sesja wygasła. Połącz się ponownie, aby się zalogować.',
     'Your session expired. Reconnect to sign in.');
 }
 function showLogoutStatus(error = null) {
@@ -1677,7 +1676,7 @@ function initialize() {
 // Ask the API whether to resume the session or show the sign-in challenge.
 async function initializeSession(generation) {
   if (location.protocol === 'file:') {
-    showAuthError('Aplikacja została otwarta jako plik. Otwórz adres wdrożenia Cloudflare Pages, aby się zalogować.', true,
+    showConnectionError('Aplikacja została otwarta jako plik. Otwórz adres wdrożenia Cloudflare Pages, aby się zalogować.',
       'The application was opened as a file. Open the Cloudflare Pages deployment URL to sign in.');
     return;
   }
@@ -1693,7 +1692,7 @@ async function initializeSession(generation) {
     if (ignoredSessionError(error) || generation !== sessionGeneration || logoutPending) return;
     if (error.status === 401 && (error.payload?.authRequired === true || hasCaptchaChallenge(error.payload?.captcha))) {
       if (!hasCaptchaChallenge(error.payload?.captcha)) {
-        showAuthError('Funkcja logowania nie zwróciła weryfikacji Turnstile. Sprawdź konfigurację Turnstile i aktualne wdrożenie Cloudflare Pages.', true,
+        showConnectionError('Funkcja logowania nie zwróciła weryfikacji Turnstile. Sprawdź konfigurację Turnstile i aktualne wdrożenie Cloudflare Pages.',
           'The sign-in function did not return a Turnstile challenge. Check the Turnstile settings and the current Cloudflare Pages deployment.');
         return;
       }
@@ -1706,7 +1705,7 @@ async function initializeSession(generation) {
         'The server is temporarily unavailable. Try again shortly.']
       : uiErrorText(error);
     setConnectionStatus('błąd połączenia z serwerem', true, 'server connection error');
-    showAuthError(polish, true, english);
+    showConnectionError(polish, english);
   }
 }
 // Consume the challenge once. Clear the password field as soon as the request
