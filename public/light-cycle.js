@@ -29,6 +29,8 @@
         { rgb: "255,112,46", light: "#ffcb91", speed: 15.7, phase: 8, trail: 53, lift: 2.14 })
     ];
 
+    // Measure distance along the closed path in the ground plane (x, z).
+    // This keeps speed constant even when consecutive segments differ in length.
     function makeTrack(points, settings) {
       let total = 0;
       const segments = points.map(([x, z], index) => {
@@ -90,6 +92,7 @@
       return sample - Math.floor(sample);
     }
 
+    // Cache the city and grid until the canvas changes size or pixel density.
     function renderScenery() {
       const sky = still.createLinearGradient(0, 0, 0, height);
       sky.addColorStop(0, "#050911");
@@ -177,6 +180,8 @@
     function buildTrail(track, distance) {
       const start = distance - track.trail;
       const corners = [start];
+      // Find each corner's first occurrence after the tail, even across a lap
+      // boundary. Sampling every turn keeps the trail from cutting corners.
       for (const segment of track.segments) {
         const vertex = start - wrap(start - segment.start, track.total) + track.total;
         if (vertex < distance - .001) corners.push(vertex);

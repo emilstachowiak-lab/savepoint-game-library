@@ -7,6 +7,8 @@ import { onRequest } from '../backend/worker.mjs';
 import { d1Fixture } from './sqlite-d1.mjs';
 
 const { db, sqlite } = d1Fixture();
+// Use the same IP for both cookies to prove that exhausting the passive
+// check quota of one session leaves the other session usable.
 const insert = sqlite.prepare('INSERT INTO sessions(token, authenticated_at, activity_at) VALUES (?, ?, ?)');
 const existingCookies = ['a'.repeat(64), 'b'.repeat(64)];
 for (const cookie of existingCookies) insert.run(await sha256(cookie), now(), now());
@@ -65,6 +67,7 @@ sqlite.close();
 const mail = { MAIL_FROM: 'from@example.org', MAIL_TO: 'to@example.org' };
 const mailOptions = { delay: async () => {} };
 const smtp = { ...mail, SMTP_HOST: 'mail.example.org', SMTP_PASSWORD: 'synthetic-password' };
+// A transient SMTP failure should retry the same message with its original ID.
 const deliveryIds = [];
 assert.equal(await notifyLogin(smtp, 'example-user', '192.0.2.10', now(), {
   ...mailOptions,
@@ -76,6 +79,7 @@ assert.equal(await notifyLogin(smtp, 'example-user', '192.0.2.10', now(), {
 assert.equal(deliveryIds.length, 2);
 assert.equal(deliveryIds[0], deliveryIds[1]);
 
+// An HTTP success can still report a permanent bounce for the recipient.
 const rest = { ...mail, CF_EMAIL_ACCOUNT_ID: '0'.repeat(32), CF_EMAIL_TOKEN: 'synthetic-token' };
 const report = result => Response.json({ success: true, result });
 let attempts = 0;

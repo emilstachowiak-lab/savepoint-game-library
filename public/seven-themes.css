@@ -1,8 +1,8 @@
 /* Palette and component overrides for the additional themes.
    The shared defaults live in theme-skins.css and load first. */
 
-/* Liquid Glass preserves the approved blue-and-gold wallpaper and rounded
-   refractive window rim. Reading and editing surfaces remain opaque. */
+/* Liquid Glass keeps the reading and editing surfaces opaque so the
+   wallpaper shows through the rounded window rim without obscuring text. */
 html[data-theme="liquidglass"] {
   --skin-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
   --skin-desktop: radial-gradient(ellipse at 77% 5%, #fff2b9 0%, #f5c985 14%, transparent 36%), radial-gradient(ellipse at 6% 17%, #69d5ff 0%, #1989df 25%, transparent 51%), radial-gradient(ellipse at 86% 79%, #dceaff 0%, #488be4 24%, transparent 51%), linear-gradient(142deg, #095eb5 2%, #469ce1 36%, #e6c6ab 68%, #c59360 100%);
@@ -143,8 +143,7 @@ html[data-theme="liquidglass"] :is(button, input, select, a):focus-visible {
   outline-width: 3px;
 }
 
-/* F Linux retains the approved Adwaita-inspired compact header, blue folded
-   wallpaper and separate white statistic cards. */
+/* F Linux uses a compact header and separates the summary into white cards. */
 html[data-theme="flinux"] {
   --skin-font: "Adwaita Sans", Cantarell, "Noto Sans", "DejaVu Sans", sans-serif;
   --skin-desktop: linear-gradient(145deg, transparent 0 33%, #8fc9ffb8 33.2%, #327ad599 46%, transparent 46.2%), linear-gradient(40deg, transparent 0 48%, #0b3c84ad 48.2%, #1e64c147 71%, transparent 71.2%), linear-gradient(137deg, #98c8f8 0%, #5f9de9 30%, #1b58a5 60%, #163e7a 100%);

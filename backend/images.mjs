@@ -23,6 +23,7 @@ function crc32(bytes, start, end) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
+// This header probe may accept a truncated image. Use validatedCoverInfo before storing a cover.
 export function imageInfo(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let type, width, height;
@@ -216,6 +217,8 @@ function webpFrames(view, offset, end, width, height, animation = true) {
   return offset === end && (frames > 0 ? !pictures : pictures === 1);
 }
 
+// Follow only the expected AVIF nesting path (meta → iprp → ipco → ispe).
+// This bounds recursion and keeps each child box inside its parent.
 function avifBoxes(view, offset, end, scope = 'root') {
   let metadata = false;
   let data = false;

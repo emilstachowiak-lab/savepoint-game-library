@@ -1,12 +1,12 @@
 'use strict';
 
-// Offline regressions against real application functions. Fetch, DOM, storage,
-// timers and files are synthetic; no network, database or real credentials.
+// Run application functions offline with synthetic fetch, DOM, storage, timers
+// and files. No database or credentials are required.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { harness: browserHarness } = require('./frontend-dom.cjs');
+const { harness: browserHarness, deferred, flush, sessionMetadata } = require('./frontend-dom.cjs');
 const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 const sessionSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'session-api.js'), 'utf8');
 const transferSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'collection-transfer.js'), 'utf8');
@@ -16,12 +16,6 @@ function section(start, end) {
   assert(first >= 0 && last > first, 'Expected source boundaries: ' + start);
   return source.slice(first, last);
 }
-const deferred = () => {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-};
-const flush = async () => { for (let index = 0; index < 20; index++) await Promise.resolve(); };
 const game = { id: 'synthetic-game', title: 'Synthetic private game', platform: 'PC, PlayStation 5', edition: 'Fizyczne', coverUrl: '', status: 'Ograna', createdAt: 1 };
 const challenge = { provider: 'turnstile', siteKey: 'synthetic-site-key' };
 
@@ -136,18 +130,28 @@ function harness(persisted = false, shared = {}) {
     assert.equal(inputs.some(input=>input.checked),false); assert.equal(extra,false);
     assert.equal(nodes.platformFilter.innerHTML,'<option value="">Wszystkie konsole</option>');
   };
-  function metadata(){const now=Math.floor(Date.now()/1000);return {authenticatedAt:now-60,lastActivityAt:now,idleExpiresAt:now+1800,absoluteExpiresAt:now-60+28800,serverNow:now};}
-  test.respond = (index,status,payload,newCookie) => {
-    const request = requests[index]; assert(request && !request.settled,'Expected pending mocked fetch');
-    const action=request.options.body?JSON.parse(request.options.body).action:'';
-    if(payload?.ok===true&&action!=='logout'&&!Object.hasOwn(payload,'session'))payload={...payload,session:metadata()};
-    request.settled = true; if (newCookie !== undefined) cookies.value = newCookie;
-    request.resolve({status,ok:status>=200&&status<300,json:async()=>payload});
+  function metadata() {
+    return sessionMetadata({ serverNow: Math.floor(Date.now() / 1000) });
+  }
+  test.respond = (index, status, payload, newCookie) => {
+    const request = requests[index];
+    assert(request && !request.settled, 'Expected pending mocked fetch');
+    const action = request.options.body ? JSON.parse(request.options.body).action : '';
+    if (payload?.ok === true && action !== 'logout' && !Object.hasOwn(payload, 'session')) {
+      payload = { ...payload, session: metadata() };
+    }
+    request.settled = true;
+    if (newCookie !== undefined) cookies.value = newCookie;
+    request.resolve({ status, ok: status >= 200 && status < 300, json: async () => payload });
   };
-  test.respondHeaders = (index,status,body,newCookie) => {
-    const request=requests[index];assert(request&&!request.settled,'Expected pending mocked fetch');
-    request.settled=true;if(newCookie!==undefined)cookies.value=newCookie;
-    request.resolve({status,ok:status>=200&&status<300,json:()=>body});
+  // A login can rotate the shared cookie as soon as its headers arrive.
+  // Keep the body pending while another tab verifies its logout.
+  test.respondHeaders = (index, status, body, newCookie) => {
+    const request = requests[index];
+    assert(request && !request.settled, 'Expected pending mocked fetch');
+    request.settled = true;
+    if (newCookie !== undefined) cookies.value = newCookie;
+    request.resolve({ status, ok: status >= 200 && status < 300, json: () => body });
   };
   test.reject = (index,message='Synthetic network failure') => {
     const request = requests[index]; request.settled=true; request.reject(new Error(message));

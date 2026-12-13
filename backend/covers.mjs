@@ -230,6 +230,8 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '') {
   if (verified(await bucket.head(key))) return { backup: { status: 'cached' } };
   const token = randomId();
   const time = now();
+  // The global 'active' claim serializes backups while they reserve space.
+  // Per-cover claims cache failures so repeated requests respect the retry delay.
   const result = await db.batch([
     sql(db, 'DELETE FROM cover_claims WHERE expires <= ?', time),
     sql(db, "SELECT token, expires FROM cover_claims WHERE key = ? AND token IN ('temporary', 'unavailable')", key),

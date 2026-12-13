@@ -9,6 +9,8 @@ export function d1Fixture() {
   for (const file of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) {
     sqlite.exec(readFileSync(new URL(file, migrations), 'utf8'));
   }
+  // The difference between totals includes trigger writes and gives reads a
+  // zero count even when the previous statement changed rows.
   const totalChanges = sqlite.prepare('SELECT total_changes() AS count');
   class Statement {
     constructor(query, values = []) {
@@ -31,6 +33,7 @@ export function d1Fixture() {
   const db = {
     prepare: query => new Statement(query),
     async batch(statements) {
+      // A failed guard must roll back earlier writes in the same D1 batch.
       sqlite.exec('BEGIN');
       try {
         const result = statements.map(statement => statement.execute());

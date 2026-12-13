@@ -1,3 +1,5 @@
+// Error codes are shared with API clients. Keep both translations under
+// the same code so the UI can switch languages after a request has failed.
 export const messages = {
   "collection_bulk_delete_invalid": {
     "pl": "Zaznacz co najmniej jedną grę i potwierdź usunięcie.",

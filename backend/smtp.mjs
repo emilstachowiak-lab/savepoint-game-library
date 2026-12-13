@@ -13,6 +13,8 @@ function base64(value) {
   return btoa(String.fromCharCode(...encoder.encode(value)));
 }
 
+// Socket reads can split a line or include parts of the next reply.
+// Keep the remainder between commands and follow lines marked with a hyphen.
 function readReplies(reader) {
   const decoder = new TextDecoder();
   let buffer = '';

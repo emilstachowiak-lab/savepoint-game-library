@@ -15,6 +15,7 @@ await saveGame(db, session, { game: original, delta: true });
 const call = (action, body) => collectionAction(db, session, action, body, () => listGamePage(db));
 
 {
+  // Two sessions share the collection, but only the owner may redeem an undo token.
   const { db: editsDb, sqlite: edits } = d1Fixture();
   const owner = { token: 'synthetic-undo-owner' };
   const otherSession = { token: 'synthetic-other-owner' };
@@ -84,6 +85,8 @@ const call = (action, body) => collectionAction(db, session, action, body, () =>
 }
 
 {
+  // Go through the worker to exercise the request size limit and format
+  // header. Keep one unselected row to catch writes outside the selection.
   const { db: bulkDb, sqlite: bulkSqlite } = d1Fixture();
   const origin = 'https://savepoint.example';
   const cookie = 'b'.repeat(64);
@@ -182,9 +185,15 @@ const stage = (uploadId, offset, games) => call('collection-upload-group', { upl
 const finish = uploadId => call('collection-upload-finish', { uploadId });
 
 const upload = 'a'.repeat(32);
+// Concentrate long URLs at the beginning to exercise byte limits and row
+// limits on different pages of the same snapshot.
+const largeRowCount = 275;
 const longCover = 'https://images.example.org/' + 'x'.repeat(63900);
-const source = Array.from({ length: 5001 }, (_, index) => ({ ...original, id: 'test-' + String(index).padStart(4, '0'),
-  coverUrl: index < 275 ? longCover : '' }));
+const source = Array.from({ length: 5001 }, (_, index) => ({
+  ...original,
+  id: 'test-' + String(index).padStart(4, '0'),
+  coverUrl: index < largeRowCount ? longCover : '',
+}));
 assert(Buffer.byteLength(JSON.stringify(source)) > 16 * 1024 * 1024);
 const reply = await start(upload, source.length);
 assert.deepEqual(await start(upload, source.length), reply, 'The same start request allocates only one upload');
@@ -195,7 +204,7 @@ assert.deepEqual(await stage(upload, 0, source.slice(0, 1)), first, 'A repeated 
 await assert.rejects(stage(upload, 0, [{ ...source[0], title: 'Changed retry' }]), { id: 'collection_upload_offset' });
 let offset = first.offset;
 while (offset < source.length) {
-  const length = offset < 275 ? 1 : 100;
+  const length = offset < largeRowCount ? 1 : 100;
   const response = await stage(upload, offset, source.slice(offset, offset + length));
   offset = response.offset;
 }
@@ -222,6 +231,8 @@ for (;;) {
 assert.deepEqual(ids, source.map(game => game.id));
 console.log('PASS: a backup larger than 16 MiB and 5,000 games restores atomically and reads back in bounded pages.');
 
+// Compare parallel ranges against the serial read to catch gaps, overlaps
+// and changes in ordering at the boundaries.
 const manifest = await listGamePage(db, '', null, { manifest: true });
 assert.deepEqual(manifest.games, restored.games);
 assert.equal(manifest.collectionVersion, restored.collectionVersion);

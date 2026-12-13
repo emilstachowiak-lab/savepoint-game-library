@@ -31,6 +31,8 @@ const legacyAliases = {
   ]
 };
 
+// Slot zero is the selected case. Mirror the horizontal offsets and angles
+// of the other slots so cases on both sides face the center.
 const slots = [
   { x: 0, y: 0, scale: 1, angle: 0, light: 1.05 },
   { x: 122, y: 19, scale: .87, angle: 35, light: .90 },
@@ -195,6 +197,8 @@ export function createCoverflow({
   }
 
   function draw() {
+    // Wrap at the ends of the collection, but show each entry at most once.
+    // When the count is even, the extra case goes on the right.
     const count = Math.min(entries.length, 2 * slots.length - 1);
     const before = Math.floor((count - 1) / 2);
     const windowEntries = Array.from({ length: count }, (_, offset) => {
@@ -280,6 +284,7 @@ export function createCoverflow({
     const height = Math.abs(event.clientY - gesture.y);
     gesture = undefined;
     if (Math.abs(distance) < 32 || Math.abs(distance) < height * 1.2) return;
+    // A click synthesized after a swipe could open the newly centered case.
     ignoreClickUntil = performance.now() + 350;
     move(index + (distance < 0 ? 1 : -1));
   });

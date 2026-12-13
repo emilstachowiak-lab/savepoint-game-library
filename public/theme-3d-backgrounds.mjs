@@ -32,6 +32,8 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
 
     let href;
     try { href = new URL(scriptUrl, document.baseURI).href; } catch { return Promise.resolve(null); }
+    // Another theme may already be loading this renderer. Share its script
+    // but only remove scripts that this controller created.
     const existing = [...document.scripts].find(script => script.src === href && !unusableScripts.has(script));
     const script = existing || document.createElement('script');
     let resolve;
@@ -153,6 +155,8 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
       return;
     }
     if (!state.visible) return;
+    // Compare scene objects in async callbacks. A user can switch away and
+    // back to the same selection before the first script finishes loading.
     const current = { selection: state.selection };
     scene = current;
     if (current.selection === 'aquarium') {
