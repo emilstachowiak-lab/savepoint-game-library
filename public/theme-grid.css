@@ -609,7 +609,7 @@ html[data-theme="grid"] #authScreen .auth-body {
   background: var(--grid-panel);
 }
 
-html[data-theme="grid"] #authScreen :is(.auth-intro, .auth-help, .filter-label, .captcha-status) {
+html[data-theme="grid"] #authScreen :is(.auth-intro, .filter-label, .captcha-status) {
   color: var(--grid-muted);
 }
 

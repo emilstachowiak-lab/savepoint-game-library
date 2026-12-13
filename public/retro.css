@@ -279,8 +279,8 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
   box-shadow: var(--retro-inset);
 }
 
-html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.empty h2, .text-btn, .cover-search) { color: var(--retro-navy); }
-html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.text-btn, .cover-search):hover { color: #000; }
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.empty h2, .cover-search) { color: var(--retro-navy); }
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .cover-search:hover { color: #000; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .footer { border-color: #808080; box-shadow: 0 -1px #fff; }
 
 /* Menus, editor tabs and messages keep their native behavior and geometry. */
@@ -358,7 +358,7 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
 }
 
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-heading .filter-label { color: #111; text-shadow: 0 1px #ffffff99; }
-html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-intro, .auth-help, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-intro, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-field input, .game-modal .field input)::placeholder { color: #626262; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-password-toggle { border-radius: 0; color: #444; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-password-toggle:hover { background: #ddd; color: #000; }

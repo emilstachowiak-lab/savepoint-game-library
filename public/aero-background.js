@@ -355,5 +355,5 @@ function initializeXmbBackground() {
   else reducedMotion?.addListener?.(refresh);
   fallback();
   try { renderer = createEconomyXmb(background,selectedColor,disableRenderer); refresh(); } catch { disableRenderer(); }
-  return {refresh,resize:refresh,redraw:refresh,destroy};
+  return { refresh, destroy };
 }

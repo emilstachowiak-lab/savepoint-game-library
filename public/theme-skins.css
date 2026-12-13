@@ -100,20 +100,6 @@ html[data-theme-family="console"] .console-caption-emblem > span {
   height: 13px;
   border: 1px solid #9b4f42;
   border-radius: 50%;
-  background: radial-gradient(ellipse at 50% 20%, #fff9 0 14%, transparent 52%), linear-gradient(#ed9a8e, #f04e40 62%, #ffb19a);
-  box-shadow: 0 1px 1px #fff, inset 0 -1px 2px #8e241d80;
-}
-html[data-theme-family="additional"] .skin-caption-controls > span:nth-child(2),
-html[data-theme-family="console"] .console-caption-emblem > span:nth-child(2) {
-  border-color: #a08129;
-  background: radial-gradient(ellipse at 50% 20%, #fff9 0 14%, transparent 52%), linear-gradient(#fff39c, #efbe37 62%, #ffe588);
-  box-shadow: 0 1px 1px #fff, inset 0 -1px 2px #89731460;
-}
-html[data-theme-family="additional"] .skin-caption-controls > span:nth-child(3),
-html[data-theme-family="console"] .console-caption-emblem > span:nth-child(3) {
-  border-color: #4a8a42;
-  background: radial-gradient(ellipse at 50% 20%, #fffc 0 14%, transparent 52%), linear-gradient(#b4ee9e, #5bc446 62%, #a7e797);
-  box-shadow: 0 1px 1px #fff, inset 0 -1px 2px #2a761e60;
 }
 html[data-theme-family="additional"] .skin-caption-end,
 html[data-theme-family="console"] .console-caption-name {
@@ -178,14 +164,11 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.pr
   border: 1px solid var(--skin-line);
   border-radius: var(--skin-control-radius);
   background: var(--skin-button);
-  color: var(--text);
   box-shadow: var(--skin-control-shadow);
   text-shadow: none;
 }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.primary, .auth-card .primary) {
-  border-color: var(--skin-primary-border);
   background: var(--skin-primary);
-  color: var(--skin-primary-ink);
   box-shadow: var(--skin-control-shadow);
   font-weight: 500;
 }
@@ -267,24 +250,13 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.to
   background: var(--skin-button);
   box-shadow: var(--skin-control-shadow);
 }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.toolbar select option, .field select option, .auth-language select option, .appearance-picker select option) {
-  background: var(--skin-field);
-  color: var(--text);
-}
 html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input):focus {
   border-color: var(--lime);
   box-shadow: var(--skin-control-shadow), 0 0 0 2px #6dafe633;
 }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.toolbar input, .field input, .auth-field input)::placeholder {
-  color: #6e746e;
-  opacity: 1;
-}
 html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.search .ui-icon, .icon-btn .ui-icon, .empty-icon) { color: var(--skin-title); }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .game-card {
   border-color: var(--line);
-  border-radius: var(--radius);
-  background: var(--panel2);
-  box-shadow: 0 2px 4px #2d403d26;
   transition: none;
 }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .game-card:hover,
@@ -335,8 +307,8 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) .empty 
   color: var(--text);
   box-shadow: var(--skin-control-shadow);
 }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.empty h2, .text-btn, .cover-search) { color: var(--skin-title); }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.text-btn, .cover-search):hover { color: var(--text); }
+html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.empty h2, .cover-search) { color: var(--skin-title); }
+html:is([data-theme-family="additional"], [data-theme-family="console"]) .cover-search:hover { color: var(--text); }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .footer {
   border-color: var(--line);
   box-shadow: 0 -1px #fff8;
@@ -406,7 +378,7 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) .auth-c
   font-weight: 500;
   text-shadow: none;
 }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.auth-intro, .auth-help, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
+html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.auth-intro, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .auth-password-toggle {
   border-radius: var(--skin-control-radius);
   background: transparent;
@@ -596,7 +568,7 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.au
 }
 @media (max-width: 700px) {
   html:is([data-theme-family="additional"], [data-theme-family="console"]) .topbar { gap: 10px; }
-  html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.top-right, .appearance-tools, .auth-appearance-controls) {
+  html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.top-right, .appearance-tools) {
     min-width: 0;
     max-width: 100%;
     flex-wrap: wrap;

@@ -155,9 +155,9 @@ export async function uploadCancel(db, session, kind, value) {
   return {};
 }
 
-export const readChunks = (db, id) => sql(db, 'SELECT data FROM upload_chunks WHERE upload_id = ? ORDER BY offset', id);
+const readChunks = (db, id) => sql(db, 'SELECT data FROM upload_chunks WHERE upload_id = ? ORDER BY offset', id);
 
-export function decodeChunks(chunks, size, kind) {
+function decodeChunks(chunks, size, kind) {
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const { data } of chunks) {

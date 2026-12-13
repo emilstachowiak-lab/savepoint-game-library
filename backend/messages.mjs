@@ -73,10 +73,6 @@ export const messages = {
     "pl": "Za dużo jednoczesnych zdjęć. Spróbuj ponownie za chwilę.",
     "en": "Too many simultaneous photos. Try again shortly."
   },
-  "ai_upload_unavailable": {
-    "pl": "Zdjęcie wygasło lub jest niedostępne. Wybierz je ponownie.",
-    "en": "The photo expired or is unavailable. Choose it again."
-  },
   "ai_upload_expired": {
     "pl": "Przesyłanie zdjęcia wygasło. Wybierz „Rozpoznaj gry”, aby przesłać zdjęcie ponownie.",
     "en": "The photo upload expired. Select “Identify games” to upload it again."
@@ -136,10 +132,6 @@ export const messages = {
   "configuration_incomplete": {
     "pl": "Niepełna konfiguracja serwera.",
     "en": "Server configuration is incomplete."
-  },
-  "configuration_missing": {
-    "pl": "Brak konfiguracji serwera.",
-    "en": "Server configuration is missing."
   },
   "cover_backup_unavailable": {
     "pl": "Kopia okładki nie jest jeszcze dostępna.",
@@ -224,10 +216,6 @@ export const messages = {
   "origin_not_allowed": {
     "pl": "Żądanie pochodzi z niedozwolonej strony.",
     "en": "The request came from an unauthorized origin."
-  },
-  "rate_limited": {
-    "pl": "Za dużo prób. Odczekaj przed kolejną próbą.",
-    "en": "Too many attempts. Wait before trying again."
   },
   "request_too_large": {
     "pl": "Żądanie jest zbyt duże.",

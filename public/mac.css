@@ -286,8 +286,8 @@ html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .status.ograna { border-color: #b6cfba; background: #eef6ed; color: #3f6b45; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .status.w-trakcie { border-color: #d8c5a3; background: #f4ead5; color: #70521e; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .empty { border-color: var(--line); border-radius: var(--radius); background: var(--panel2); color: var(--text); box-shadow: var(--mac-field-shadow); }
-html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.empty h2, .text-btn, .cover-search) { color: var(--mac-title); }
-html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.text-btn, .cover-search):hover { color: var(--text); }
+html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.empty h2, .cover-search) { color: var(--mac-title); }
+html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .cover-search:hover { color: var(--text); }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .footer { border-color: var(--line); box-shadow: 0 -1px #fff8; }
 
 /* Menus and all editor panels stay opaque, including selected console tabs
@@ -310,7 +310,7 @@ html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-body { padding: var(--mac-auth-padding); background: var(--mac-surface); }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-heading { flex-wrap: wrap; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-card h1 { color: var(--mac-heading); font-size: 24px; font-weight: 500; text-shadow: 0 1px #fff; }
-html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.auth-intro, .auth-help, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
+html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.auth-intro, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-password-toggle { border-radius: var(--mac-control-radius); background: transparent; color: var(--muted); box-shadow: none; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-password-toggle:hover { background: var(--mac-hover); color: var(--text); }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-message { color: #842d27; }

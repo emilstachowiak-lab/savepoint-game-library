@@ -192,7 +192,7 @@ export async function chooseCovers(db, env, options, deadline) {
   const allowed = new Set(options.map(option => option.index));
   if (Object.keys(result).length !== 1 || !Array.isArray(result.matches) || result.matches.length > allowed.size
     || !result.matches.every(index => allowed.has(index))) invalid();
-  return [...new Set(result.matches)];
+  return result.matches;
 }
 
 export async function chooseDuplicates(db, env, options) {

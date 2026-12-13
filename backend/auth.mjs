@@ -28,7 +28,7 @@ export function validateTransport(request, url, env) {
   if (!allowed) fail(403, 'origin_not_allowed');
 }
 
-export function captchaConfig(env, url) {
+function captchaConfig(env, url) {
   if (!env.TURNSTILE_SITE_KEY || !env.TURNSTILE_SECRET_KEY) fail(503, 'captcha_configuration_incomplete');
   const dummy = /^(?:[123]x0{15,})/.test(env.TURNSTILE_SITE_KEY)
     || /^(?:[123]x0{15,})/.test(env.TURNSTILE_SECRET_KEY);
@@ -177,7 +177,7 @@ function accountConfig(env) {
   return { digest: modern ? 'SHA-512' : 'SHA-256', expected: modern?.[1] ?? configured };
 }
 
-export async function passwordHash(password, saltHex, digest = 'SHA-256') {
+async function passwordHash(password, saltHex, digest) {
   const salt = Uint8Array.from(saltHex.match(/../g), pair => parseInt(pair, 16));
   const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits']);
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: digest, salt, iterations: 100000 }, key, 256));

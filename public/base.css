@@ -557,8 +557,7 @@ button:disabled {
 .toolbar input:focus,
 .toolbar select:focus,
 .field input:focus,
-.field select:focus,
-.auth-field input:focus {
+.field select:focus {
   border-color: #398fc0;
   box-shadow: 0 0 5px #56afe04d,inset 0 1px 3px #3a5c7018;
 }
@@ -985,13 +984,7 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
   letter-spacing: .5px;
 }
 
-.footer-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.text-btn, .cover-search {
+.cover-search {
   background: none;
   border: 0;
   padding: 0;
@@ -1004,12 +997,12 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
   min-height: 26px;
 }
 
-.text-btn .ui-icon, .cover-search .ui-icon {
+.cover-search .ui-icon {
   height: 13px;
   width: 13px;
 }
 
-.text-btn:hover, .cover-search:hover {
+.cover-search:hover {
   text-decoration: underline;
   color: #154a6b;
 }
@@ -1855,7 +1848,7 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
   overflow-wrap: anywhere;
 }
 
-.auth-intro, .auth-help {
+.auth-intro {
   font-size: 13px;
   color: #4f7088;
   line-height: 1.6;
@@ -2106,10 +2099,6 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
     min-height: 44px;
   }
 
-  .auth-field input {
-    min-height: 46px;
-  }
-
   .auth-card .primary {
     min-height: 46px;
     font-size: 14px;
@@ -2354,11 +2343,6 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
     margin-top: 20px;
   }
 
-  .footer-actions {
-    margin-top: 12px;
-    gap: 16px;
-  }
-
   .modal-backdrop {
     padding: 12px;
   }
@@ -2444,7 +2428,7 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
 /* Larger controls help touch users. Keep the checkbox itself small because
    its surrounding label supplies the larger hit area. */
 @media (pointer: coarse) {
-  .primary, .secondary, .danger, .text-btn, .icon-btn, .platform-option, .close {
+  .primary, .secondary, .danger, .icon-btn, .platform-option, .close {
     min-height: 44px;
   }
 
@@ -2480,14 +2464,13 @@ body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
 }
 /* Appearance controls use the same native fields as the existing language
    chooser. Their labels are translated by the existing data-en bindings. */
-.appearance-tools, .auth-appearance-controls {
+.appearance-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 7px 10px;
   min-width: 0;
 }
-.auth-appearance-controls { margin-bottom: 13px; }
 .appearance-picker, .background-motion-control {
   display: inline-flex;
   align-items: center;

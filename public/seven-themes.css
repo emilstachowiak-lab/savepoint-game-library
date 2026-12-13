@@ -610,13 +610,13 @@ html[data-theme="dos"] .platform-chip::after { content: "]"; }
 html[data-theme="dos"] .status { border-color: #566253; background: #111511; color: #bfc7bd; box-shadow: none; }
 html[data-theme="dos"] .status.ograna { border-color: #827347; background: #111511; color: #f5c962; }
 html[data-theme="dos"] .status.w-trakcie { border-color: #687d55; background: #111511; color: #bad69d; }
-html[data-theme="dos"] :is(.icon-btn .ui-icon, .empty-icon, .search .ui-icon, .text-btn, .cover-search, .selected-platform-chip .ui-icon, .platform-picker-label .ui-icon) { color: #f5c962; }
+html[data-theme="dos"] :is(.icon-btn .ui-icon, .empty-icon, .search .ui-icon, .cover-search, .selected-platform-chip .ui-icon, .platform-picker-label .ui-icon) { color: #f5c962; }
 html[data-theme="dos"] .game-modal .platform-option:has(input:checked) { background: #303a26; box-shadow: none; }
 html[data-theme="dos"] .platform-tab[aria-selected="true"] { color: #f5c962; background: #111511; box-shadow: none; }
 html[data-theme="dos"] :is(.modal-head, .app-menu-title) { background: #c8cec7; color: #050606; box-shadow: none; }
 html[data-theme="dos"] .modal h2 { color: #050606; text-shadow: none; }
 html[data-theme="dos"] :is(.modal-sub, .modal-heading > .ui-icon) { color: #253022; }
-html[data-theme="dos"] :is(.modal-backdrop, .delete-modal-backdrop) { background: #000b; }
+html[data-theme="dos"] .modal-backdrop { background: #000b; }
 html[data-theme="dos"] :is(.footer, .toast, .session-warning, .form-actions, .app-menu, .empty) { box-shadow: none; }
 html[data-theme="dos"] .session-warning { border-color: #bda05b; background: #231e0f; color: #f5cd77; }
 html[data-theme="dos"] .captcha-status { color: #c9dfb6; }

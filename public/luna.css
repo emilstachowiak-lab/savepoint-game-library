@@ -300,11 +300,11 @@ html[data-theme="luna"] .footer {
   color: var(--muted);
 }
 
-html[data-theme="luna"] :is(.text-btn, .cover-search) {
+html[data-theme="luna"] .cover-search {
   color: #245ca6;
 }
 
-html[data-theme="luna"] :is(.text-btn, .cover-search):hover {
+html[data-theme="luna"] .cover-search:hover {
   color: #173e77;
 }
 
@@ -424,7 +424,7 @@ html[data-theme="luna"] .auth-heading .filter-label {
   color: #fff;
 }
 
-html[data-theme="luna"] :is(.auth-intro, .auth-help, .auth-field label) {
+html[data-theme="luna"] :is(.auth-intro, .auth-field label) {
   color: var(--muted);
 }
 

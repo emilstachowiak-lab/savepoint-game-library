@@ -150,7 +150,7 @@ export async function listGamePage(db, after = '', expectedVersion = null, { thr
   };
 }
 export const findGame = (db, id) => sql(db, 'SELECT * FROM games WHERE id = ?', id).first();
-export const sameGame = (a, b) => columns.every(key => a[key] === b[key]);
+const sameGame = (a, b) => columns.every(key => a[key] === b[key]);
 
 export async function saveGame(db, session, body, snapshot = () => readFullCollection(db)) {
   if (!object(body.game)) fail(422, 'game_data_missing');
@@ -174,7 +174,7 @@ export async function saveGame(db, session, body, snapshot = () => readFullColle
   return body.delta === true ? { game: publicGame(current) } : snapshot();
 }
 
-export async function deleteGame(db, session, body, snapshot = () => readFullCollection(db)) {
+async function deleteGame(db, session, body, snapshot) {
   if (!isGameId(body.id)) fail(422, 'invalid_game_data');
   if (!isRevision(body.revision)) fail(409, 'collection_conflict');
   const { id, revision } = body;
@@ -238,7 +238,7 @@ async function applyBulkChange(db, session, refs, count, commands) {
   }
 }
 
-export async function bulkEditGames(db, session, body, snapshot = () => readFullCollection(db)) {
+async function bulkEditGames(db, session, body, snapshot) {
   const invalid = () => fail(422, 'collection_bulk_invalid');
   const { games, status, edition } = body;
   validateBulkSelection(body, invalid);
