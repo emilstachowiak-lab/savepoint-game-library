@@ -21,6 +21,7 @@ function jpegHeader(width, height, type = 'image/jpeg') {
 
 function setup({ existing = [], language = 'pl', camera, bitmap, decoder, observer, photoBytes = 50000 } = {}) {
   const test = harness();
+  test.context.confirm = () => true;
   test.seed(existing);
   const calls = [], notices = [], saved = [], encoders = [], streams = [];
   const previewRequests = [], previewBlobs = new WeakMap(), previewSources = new Map(), revoked = [];
@@ -729,12 +730,43 @@ async function main() {
     assert.equal(test.backdrop.querySelectorAll('.ai-import-cover-image').length, 32);
     assert(test.backdrop.querySelectorAll('.ai-import-cover-image').every(image => image.hidden && !image.hasAttribute('src')));
     assert.equal(test.field(31, 'title').value, 'Synthetic game 31');
+    const lastRow = test.card(31);
     await test.identify([...candidates, { ...firstGame, title: 'Synthetic overflow' }]);
-    assert.equal(test.backdrop.querySelectorAll('[data-ai-candidate]').length, 0);
+    assert.equal(test.backdrop.querySelectorAll('[data-ai-candidate]').length, 32);
+    assert.equal(test.card(31), lastRow, 'An invalid response must preserve the previous review');
+    assert.equal(test.card(32), null);
     assert.equal(test.query('#aiImportStatus').getAttribute('role'), 'alert');
     assert(!test.calls.some(call => call.body.action === 'ai-add'));
     test.controller.destroy();
     console.log('PASS: exactly 32 editable suggestions are supported and oversized recognition results cannot be saved');
+  }
+  {
+    const test = setup(); await test.open(); await test.photo(); await test.identify();
+    const title = test.field(0, 'title');
+    title.value = 'My hand-edited title'; test.fire(title, 'input');
+    const before = test.calls.length;
+    let prompts = 0;
+    test.context.confirm = () => { prompts++; return false; };
+    test.fire(test.backdrop, 'click');
+    test.fire(test.query('#aiImportAnalyze'), 'click');
+    assert.equal(prompts, 2);
+    assert.equal(test.backdrop.hidden, false);
+    await test.photo(new Blob(['bad PNG'], { type: 'image/png' }));
+    await test.photo();
+    assert.equal(test.calls.length, before);
+    assert.equal(test.field(0, 'title'), title);
+    test.context.confirm = () => true;
+    test.fire(test.query('#aiImportAnalyze'), 'click'); await flush();
+    test.calls.at(-1).reject(Object.assign(new Error('Offline'), { status: 503 })); await flush();
+    assert.equal(title.disabled, false);
+    test.controller.suspend(); assert.equal(test.backdrop.hidden, true);
+    test.controller.resume();
+    assert.equal(test.backdrop.hidden, false);
+    assert.equal(test.field(0, 'title').value, 'My hand-edited title');
+    test.context.confirm = () => false;
+    test.controller.clearPrivateData();
+    assert.equal(test.backdrop.children.length, 0);
+    console.log('PASS: dirty AI review survives failed replacements, cancellation and passive locks, but logout clears it');
   }
   {
     const test = setup(); await test.open(); await test.photo(); await test.identify([firstGame]);

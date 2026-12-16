@@ -39,7 +39,7 @@ function setup({ games, candidates } = {}) {
       postMessage(message) {
         if (message.games) {
           this.input = message.games;
-          this.scan = candidates.createCandidateScan(message.games);
+          this.scan = candidates.createCandidateScan(message.games, undefined, { groupExact: message.groupExact });
         }
         else Promise.resolve().then(() => {
           if (!this.stopped) this.onmessage({ data: candidates.nextCandidatePage(this.scan, message.position) });
@@ -92,10 +92,46 @@ function setup({ games, candidates } = {}) {
 async function run() {
   {
     const candidates = await import('../public/duplicate-candidates.mjs');
+    const games = Array.from({ length: 500 }, (_, index) => game('exact-' + index,
+      { title: 'Same title', revision: 'a'.repeat(64) }));
+    const grouped = candidates.createCandidateScan(games, 32, { groupExact: true });
+    let count = 0, position = null;
+    do {
+      const page = grouped(position);
+      count += page.pairs.length;
+      position = page.next;
+    } while (position);
+    assert.equal(count, 499);
+    const ui = setup({ games, candidates });
+    ui.controller.open(); ui.click(ui.query('#duplicatesScan')); await flush();
+    const pairs = games.slice(1, 33).map((right, index) => pair(games[0], right, 'secret-' + index));
+    ui.calls[0].resolve({ pairs }); await flush();
+    assert.equal(ui.calls.length, 1, 'Do not scan the remaining pages in the background');
+    assert.equal(ui.rows().length, 32);
+    assert.equal(ui.rows()[0].querySelector('input').disabled, false);
+    ui.controller.suspend(); assert.equal(ui.backdrop.hidden, true);
+    ui.controller.resume(); assert.equal(ui.rows().length, 32);
+    ui.click(ui.rows()[0].querySelectorAll('.duplicates-actions > button')[2]); await flush();
+    ui.calls.at(-1).reject(Object.assign(new Error('Expired'), {status:409, payload:{expired:true}})); await flush();
+    assert.deepEqual(ui.calls.at(-1).body, {action:'ai-duplicates-scan', renew:'secret-0'});
+    ui.calls.at(-1).resolve({ticket:'renewed'}); await flush();
+    assert.deepEqual(ui.calls.at(-1).body, {action:'ai-duplicates-dismiss', ticket:'renewed'});
+    ui.calls.at(-1).resolve({dismissed:true}); await flush();
+    assert.equal(ui.rows().length, 31);
+    ui.test.context.confirm = () => true;
+    ui.click(ui.query('#duplicatesScan')); await flush();
+    assert.equal(ui.calls.at(-1).body.pairs.length, 32);
+    assert.equal(ui.rows().length, 0);
+    ui.controller.clearPrivateData();
+    console.log('PASS: 500 copies yield 499 comparisons, bounded pages and renewable review decisions');
+  }
+  {
+    const candidates = await import('../public/duplicate-candidates.mjs');
     const games = Array.from({ length: 10 }, (_, index) => game('scan-' + index,
       { title: 'Synthetic shared title', revision: 'a'.repeat(64) }));
     const ui = setup({ games, candidates });
     ui.controller.open();
+    ui.query('#duplicatesAllPairs').checked = true;
     const scan = () => ui.click(ui.query('#duplicatesScan'));
     scan(); await flush();
     const first = ui.calls.at(-1);
@@ -143,6 +179,7 @@ async function run() {
     for (const change of ['close', 'collection']) {
       const ui = setup({ games, candidates });
       ui.controller.open();
+      ui.query('#duplicatesAllPairs').checked = true;
       ui.click(ui.query('#duplicatesScan')); await flush();
       ui.calls[0].resolve({ pairs: [pair(games[0], games[1], 'before-change')] }); await flush();
       assert.equal(ui.calls.length, 2);

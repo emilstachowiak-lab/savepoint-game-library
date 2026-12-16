@@ -1286,3 +1286,25 @@ function attachLightCycleFixture(test) {
   test.windowEvents.pagehide({ persisted: false });
   console.log('PASS: 3D defaults to its original background and stores imported scene and motion choices separately');
 }
+
+{
+  const test = appearanceHarness();
+  const link = test.query('link[data-themes="3d"]');
+  test.choose('3d');
+  test.fire(link, 'error');
+  assert.equal(test.root.dataset.theme, 'aero');
+  assert.equal(test.themes[0].value, 'aero');
+  assert.equal(test.nodes.themeLoadWarning.hidden, false);
+  assert.equal(test.context.localStorage.getItem(THEME_KEY), '3d');
+  test.runTimers(2000);
+  assert.equal(test.root.dataset.theme, '3d');
+  assert.equal(test.nodes.themeLoadWarning.hidden, true);
+  test.fire(link, 'error');
+  test.fire(test.nodes.retryThemeStyle, 'click');
+  assert.equal(test.root.dataset.theme, '3d');
+  test.choose('grid');
+  test.fire(link, 'error');
+  assert.equal(test.root.dataset.theme, 'grid', 'Late stylesheet failures cannot change the user’s newer choice');
+  assert.equal(test.nodes.themeLoadWarning.hidden, true);
+  console.log('PASS: stylesheet failure shows the real fallback, retries the selected theme and ignores late errors');
+}

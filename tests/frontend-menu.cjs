@@ -124,12 +124,28 @@ async function main(){
   const original=test.document.createElement;
   test.document.createElement=tag=>{const element=original(tag);if(tag==='a')element.click=()=>{assertClosed(test);downloads.push({href:element.href,download:element.download});};return element;};
   open(test);click(test,test.nodes.exportBtn);assertClosed(test);
+  assert(test.nodes.exportBtn.disabled && test.nodes.importBtn.disabled);
+  assert.equal(allocations.length,0,'Wait for a complete current snapshot before starting a download');
+  const latest={...game,id:'added-after-opening'};
+  test.respond(0,200,{ok:true,games:[game,latest],collectionVersion:4,nextGameId:null});
+  await flush();
+  assert.equal(JSON.parse(test.requests[1].options.body).action,'collection-version');
+  test.respond(1,200,{ok:true,collectionVersion:4,gameCount:2,decisionCount:0});
+  await flush();
+  assert(!test.nodes.exportBtn.disabled && !test.nodes.importBtn.disabled);
   assert.equal(allocations.length,1);assert.equal(allocations[0].type,'application/json');
-  assert.deepEqual(JSON.parse(allocations[0].parts[0]),[game],'Export keeps the real collection payload');
+  assert.deepEqual(JSON.parse(allocations[0].parts[0]),[game,latest],'Export includes games saved in another tab');
   assert.deepEqual(downloads,[{href:'blob:synthetic-menu-export',download:'savepoint-kolekcja.json'}]);
   test.runTimers(0);
-  assert.deepEqual(revocations,['blob:synthetic-menu-export']);assert.equal(test.requests.length,0);
-  console.log('PASS: capture closes before the unchanged import picker and export download; data and cleanup are preserved');
+  assert.deepEqual(revocations,['blob:synthetic-menu-export']);assert.equal(test.requests.length,2);
+  open(test);click(test,test.nodes.exportBtn);
+  test.respond(2,200,{ok:true,games:[game],collectionVersion:4});
+  await flush();
+  test.respond(3,200,{ok:true,collectionVersion:5,gameCount:2,decisionCount:0});
+  await flush();
+  assert.equal(allocations.length,1,'A newer server version invalidates the export');
+  assert(!test.nodes.exportBtn.disabled && !test.nodes.importBtn.disabled);
+  console.log('PASS: the menu closes, export uses a fresh snapshot, and a concurrent change cancels download');
  }
  {
   const test=ready(),{nodes}=test;

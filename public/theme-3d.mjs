@@ -184,8 +184,10 @@ export function createCoverflow({
     prev.disabled = next.disabled = entries.length === 1;
     position.textContent = `${index + 1} / ${entries.length}`;
     heading.textContent = game.title;
+    // Keep the selected platform first without hiding the other copies.
+    const platforms = [...new Set([platform, ...entry.platforms].filter(Boolean))];
     meta.textContent = [
-      platform ? gameLabel('platform', platform) : '',
+      platforms.map(value => gameLabel('platform', value)).join(' / '),
       gameLabel('edition', game.edition || 'Fizyczne'),
       gameLabel('status', game.status || 'Do ogrania')
     ].filter(Boolean).join(' · ');

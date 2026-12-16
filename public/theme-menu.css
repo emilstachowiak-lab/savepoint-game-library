@@ -240,6 +240,13 @@ html[data-theme="liquidglass"] #appMenu {
 }
 
 @media (max-height: 480px) {
+  /* A backdrop filter makes the window the containing block of fixed
+     descendants. Anchor the open menu to the actual viewport instead. */
+  html[data-theme="liquidglass"] #appShell:has(#appMenu:not([hidden])) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   #appMenu {
     position: fixed;
     top: 12px;

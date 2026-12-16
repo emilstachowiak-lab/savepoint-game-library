@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const { harness: browserHarness, deferred, flush, sessionMetadata } = require('./frontend-dom.cjs');
 const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
 const sessionSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'session-api.js'), 'utf8');
+const archiveSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'collection-archive.js'), 'utf8');
 const transferSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'collection-transfer.js'), 'utf8');
 new vm.Script(source, { filename: 'app.js' });
 function section(start, end) {
@@ -35,6 +36,7 @@ function harness(persisted = false, shared = {}) {
       setAttribute(name, value) { attributes[name] = String(value); },
       getAttribute(name) { return attributes[name] ?? null; },
       querySelector() { return null; },
+      querySelectorAll() { return []; },
       replaceChildren() { this.innerHTML = ''; this.textContent = ''; },
       focus() {},
       addEventListener() {}
@@ -88,7 +90,7 @@ function harness(persisted = false, shared = {}) {
   context.preparedChallenge = value => prepared.push(value);
   vm.runInContext(
     section('const safeImageUrl', 'function readLegacyGames') +
-    sessionSource + transferSource +
+    sessionSource + archiveSource + transferSource +
     section('const COVER_LOAD_TIMEOUT', 'function platformCheckboxes') +
     section('function platformCheckboxes', 'function render()') +
     section('function hasCaptchaChallenge', 'async function solveAutomaticCaptcha') +

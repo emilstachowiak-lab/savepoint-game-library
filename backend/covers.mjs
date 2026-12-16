@@ -163,7 +163,7 @@ export async function previewCover(db, session, value, { local, configuredHosts 
   return coverResponse(image.bytes, image.bytes.length, image.type);
 }
 
-export async function serveCover(db, bucket, id, { revision, waitUntil, local, configuredHosts, session } = {}) {
+export async function serveCover(db, bucket, id, { revision, waitUntil, local, configuredHosts, session, backupOnly = false } = {}) {
   const value = await savedUrl(db, id, revision);
   const key = await coverKey(value);
   const item = await bucket.get(key);
@@ -178,6 +178,9 @@ export async function serveCover(db, bucket, id, { revision, waitUntil, local, c
     }
     return coverResponse(legacy.bytes, legacy.bytes.length, legacy.type);
   }
+  // Backups contain only private copies. Never contact an external source just
+  // to export a collection, and distinguish a missing copy from a failed read.
+  if (backupOnly) return new Response(null, { status: 204, headers: securityHeaders });
   const origin = session && coverOrigin(value, local, configuredHosts);
   if (!origin) fail(404, 'cover_backup_unavailable');
   const live = await liveCover(db, session, origin, 'saved', 120);
@@ -224,8 +227,16 @@ async function reserveSpace(db, bucket, increase, lease) {
   return Boolean(reserved);
 }
 
-export async function backupCover(db, bucket, id, local, configuredHosts = '') {
-  const url = await savedUrl(db, id);
+export async function backupCover(db, bucket, id, local, configuredHosts = '', restore = null) {
+  const url = await savedUrl(db, id, restore ? restore.revision ?? null : undefined);
+  // A file can be edited outside the app. Validate image bytes on the server
+  // and use the URL belonging to the current saved revision as the only key.
+  let image;
+  if (restore) {
+    const info = validatedCoverInfo(restore.bytes);
+    if (!info) fail(422, 'invalid_cover_file');
+    image = { bytes: restore.bytes, type: info.type };
+  }
   const key = await coverKey(url);
   if (verified(await bucket.head(key))) return { backup: { status: 'cached' } };
   const token = randomId();
@@ -241,7 +252,7 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '') {
   ]);
   const locked = Boolean(result[2].meta.changes);
   try {
-    const claim = result[1].results[0];
+    const claim = !restore && result[1].results[0];
     if (claim?.token === 'temporary') return { backup: { status: 'retry', retryAfter: Math.max(1, claim.expires - time) } };
     if (claim) return { backup: { status: 'unavailable' } };
     if (!locked) return { backup: { status: 'busy' } };
@@ -255,14 +266,15 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '') {
       const saved = await saveVerifiedCover(bucket, key, existing, previous);
       return { backup: { status: saved ? 'cached' : 'busy' } };
     }
-    const origin = coverOrigin(url, local, configuredHosts);
-    if (!origin) return { backup: { status: 'unavailable' } };
-    let image;
     let retryAfter = 0;
-    try { image = await download(origin); }
-    catch (error) {
-      if (error instanceof RetryCover) retryAfter = error.seconds;
-      else if (!(error instanceof ApiError && error.status === 413)) retryAfter = temporaryRetrySeconds;
+    if (!restore) {
+      const origin = coverOrigin(url, local, configuredHosts);
+      if (!origin) return { backup: { status: 'unavailable' } };
+      try { image = await download(origin); }
+      catch (error) {
+        if (error instanceof RetryCover) retryAfter = error.seconds;
+        else if (!(error instanceof ApiError && error.status === 413)) retryAfter = temporaryRetrySeconds;
+      }
     }
     if (!image) {
       await sql(db, `INSERT INTO cover_claims(key, token, expires) VALUES (?, ?, ?)
@@ -273,6 +285,7 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '') {
     const increase = image.bytes.length - (previous?.size ?? 0);
     if (increase > 0 && !await reserveSpace(db, bucket, increase, token)) return { backup: { status: 'quota' } };
     if (!await saveVerifiedCover(bucket, key, image, previous)) return { backup: { status: 'busy' } };
+    if (restore) await sql(db, 'DELETE FROM cover_claims WHERE key = ?', key).run();
     return { backup: { status: 'saved' } };
   } finally {
     if (locked) await sql(db, "DELETE FROM cover_claims WHERE key = 'active' AND token = ?", token).run();

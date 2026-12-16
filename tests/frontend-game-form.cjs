@@ -187,18 +187,20 @@ async function main(){
   assert.equal(bulkConfirm.disabled,true);
   bulkStatus.value=first.status;test.fire(bulkStatus,'change');
   test.fire(bulkEditForm,'submit');
-  assert.equal(test.requests.length,0);
+  assert.equal(test.requests.length,1,'An apparently unchanged selection still requires a server revision check');
+  assert.deepEqual(JSON.parse(test.requests[0].options.body).games,[[first.id,first.revision]]);
+  test.respond(0,200,{ok:true,updatedGames:[first]});await flush();
   assert.match(bulkFeedback.textContent,/mają już te wartości/);
   bulkStatus.value='Ograna';bulkEdition.value='Cyfrowe';test.fire(bulkEdition,'change');
   assert.equal(bulkConfirm.disabled,false);
   test.fire(bulkEditForm,'submit');
   test.fire(bulkEditForm,'submit');await flush();
-  assert.equal(test.requests.length,1);
+  assert.equal(test.requests.length,2);
   assert.equal(bulkConfirm.disabled,true);
-  assert.deepEqual(JSON.parse(test.requests[0].options.body),{action:'collection-bulk-edit',games:[[first.id,first.revision]],
+  assert.deepEqual(JSON.parse(test.requests[1].options.body),{action:'collection-bulk-edit',games:[[first.id,first.revision]],
    confirmed:true,delta:true,status:'Ograna',edition:'Cyfrowe'});
   const updated={id:first.id,revision:'d'.repeat(64),status:'Ograna',edition:'Cyfrowe',platform:first.platform};
-  test.respond(0,200,{ok:true,updatedGames:[updated]});await flush();
+  test.respond(1,200,{ok:true,updatedGames:[updated]});await flush();
   assert.equal(bulkEditor.hidden,true);
   const stored=vm.runInContext('games',test.context);
   assert.equal(stored[0].title,first.title);assert.equal(stored[0].status,'Ograna');assert.equal(stored[1].status,second.status);
@@ -273,6 +275,8 @@ async function main(){
   assert.match(deleteModalBackdrop.querySelector('[role="alertdialog"]').getAttribute('aria-describedby'),/\bbulkDeleteDialogDescription\b/);
   assert.match(bulkDeleteDialogCount.textContent,/\b2\b/,'Confirmation counts selected games outside the current filter');
   assert.equal(test.document.activeElement,deleteCancelButton);
+  assert.match(test.nodes.bulkDeleteScope.textContent,/filtrów: 1/);
+  assert(test.nodes.bulkDeleteScope.textContent.includes(second.title));
   assert.equal(test.requests.length,0,'Opening the confirmation must not delete games');
   test.fire(deleteCancelButton,'click');await flush();
   assert.equal(deleteModalBackdrop.classList.contains('open'),false);
@@ -577,6 +581,14 @@ async function main(){
   assert.equal(test.requests[1].options.method,'GET');
   test.respond(1,200,{ok:true,games:[reviewed]});await pending;
   assert.equal(test.nodes.title.value,'My draft still matters');assert.equal(test.nodes.modalBackdrop.classList.contains('open'),true);
+  assert.equal(test.nodes.editConflict.hidden,false);
+  test.fire(test.nodes.keepDraftChanges,'click');
+  assert.equal(test.nodes.title.value,'My draft still matters');
+  assert.equal(test.requests.length,2,'Rebasing a draft cannot write anything by itself');
+  const retry=test.nodes.gameForm.onsubmit({preventDefault(){}});
+  assert.equal(JSON.parse(test.requests[2].options.body).revision,reviewed.revision);
+  test.respond(2,200,{ok:true,game:{...reviewed,title:'My draft still matters'}});await retry;
+  assert.equal(test.nodes.editConflict.hidden,true);
   console.log('PASS: an older edit sends its original revision, preserves imported options and retains the draft during conflict recovery');
  }
  {

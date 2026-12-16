@@ -30,12 +30,12 @@
         pointer-events: none !important;
       }
     </style>
-    <link rel="stylesheet" href="base.css?v=20261212-bulk-delete-color">
+    <link rel="stylesheet" href="base.css?v=20261216-audit">
     <!-- Optional sheets use data-themes to list their theme keys. Keep the
          shared rules before their overrides because appearance.js only sets href. -->
     <link rel="stylesheet" data-theme-style="luna.css?v=20261128-3d-backgrounds" data-themes="luna" data-3d-background-style="aquarium">
     <link rel="stylesheet" href="ai-import.css?v=20261120-ai-cover-search-1">
-    <link rel="stylesheet" href="duplicates.css?v=20261204-1">
+    <link rel="stylesheet" href="duplicates.css?v=20261216-audit">
     <link rel="stylesheet" data-theme-style="retro.css?v=20261111-classic-1" data-themes="classic classic2 classic3">
     <link rel="stylesheet" data-theme-style="classic3-background.css?v=20261122-readability-1" data-themes="classic3">
     <link rel="stylesheet" data-theme-style="classic-background.css?v=20261122-readability-1" data-themes="classic">
@@ -45,13 +45,13 @@
     <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261122-readability-1" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
     <link rel="stylesheet" data-theme-style="console-themes.css?v=20261122-readability-1" data-themes="p1 p2 dream gc play x x360">
     <link rel="stylesheet" data-theme-style="matrix-background.css?v=20261114-dos-matrix-1" data-themes="dos">
-    <link rel="stylesheet" href="theme-menu.css?v=20261127-audit-fixes">
+    <link rel="stylesheet" href="theme-menu.css?v=20261216-audit">
     <link rel="stylesheet" href="static-background-colors.css?v=20261114-platinum-bee-colors-1">
     <link rel="stylesheet" data-theme-style="theme-3d.css?v=20261210-controls" data-themes="3d">
     <link rel="stylesheet" data-theme-style="theme-grid.css?v=20261128-light-cycle" data-themes="grid">
     <!-- Restore the saved appearance before rendering. The data-* script URLs
          let appearance.js load each canvas renderer only when it is needed. -->
-    <script src="appearance.js?v=20261128-3d-color"
+    <script src="appearance.js?v=20261216-audit"
       data-matrix="matrix.js?v=20261114-readability-1" data-p2="p2-clock.js?v=20261122-readability-1"
       data-pipes="pipes.js?v=20261111-pipes-1" data-maze="maze.js?v=20261111-maze-1"
       data-light-cycle="light-cycle.js?v=20261128-light-cycle"></script>
@@ -389,6 +389,10 @@ SOFTWARE.
                     <small data-en="Download a JSON file">Pobierz plik JSON</small>
                   </span>
                 </button>
+                <label class="app-menu-item backup-option">
+                  <span class="app-menu-icon"><input type="checkbox" id="includeBackupExtras" checked></span>
+                  <span class="app-menu-copy" data-en="Include private covers and duplicate decisions">Dołącz prywatne okładki i decyzje o powtórzeniach</span>
+                </label>
                 <button type="button" class="app-menu-item" id="downloadLegacyBtn" hidden>
                   <span class="app-menu-icon"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-download"></use></svg></span>
                   <span class="app-menu-copy"><span data-en="Download the older collection">Pobierz starszą kolekcję</span><small data-en="Save a copy from this browser">Zapisz kopię z tej przeglądarki</small></span>
@@ -520,6 +524,10 @@ SOFTWARE.
         </button>
       </nav>
       <main>
+        <div id="themeLoadWarning" hidden>
+          <span role="status" data-en="Could not load the theme. Aero is active temporarily.">Nie udało się wczytać motywu. Tymczasowo włączono Aero.</span>
+          <button type="button" class="secondary" id="retryThemeStyle" data-en="Try again">Spróbuj ponownie</button>
+        </div>
         <section class="hero">
           <div>
             <p class="eyebrow" data-en="Your library">Twoja biblioteka</p>
@@ -527,8 +535,8 @@ SOFTWARE.
             <p data-en="All your boxed games and digital purchases in one place.">Wszystkie pudełka i cyfrowe zakupy w jednym miejscu.</p>
           </div>
           <div class="hero-actions">
-            <button class="secondary" id="findDuplicatesBtn" type="button" aria-haspopup="dialog" data-module-src="duplicates.js?v=20261204-1"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-search"></use></svg><span data-en="Find duplicates">Znajdź powtórzenia</span></button>
-            <button class="secondary" id="addAiBtn" type="button" aria-haspopup="dialog" data-module-src="ai-import.js?v=20261202-3"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add Games AI">Dodaj Gry AI</span></button>
+            <button class="secondary" id="findDuplicatesBtn" type="button" aria-haspopup="dialog" data-module-src="duplicates.js?v=20261216-audit"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-search"></use></svg><span data-en="Find duplicates">Znajdź powtórzenia</span></button>
+            <button class="secondary" id="addAiBtn" type="button" aria-haspopup="dialog" data-module-src="ai-import.js?v=20261216-audit"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add Games AI">Dodaj Gry AI</span></button>
             <button class="primary" id="addBtn"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add a game">Dodaj grę</span></button>
           </div>
         </section>
@@ -546,6 +554,8 @@ SOFTWARE.
             <div class="stat-value" id="statDone">0 <small>gier</small></div>
           </div>
         </section>
+        <p id="collectionTransferStatus" role="status" hidden></p>
+        <p id="coverQuotaWarning" role="status" hidden data-en="Cover storage is full. Some covers only have a source link. Your games are saved.">Brak miejsca na kopie okładek. Część okładek ma tylko adres źródłowy. Gry są zapisane.</p>
         <!-- Filters feed the client-side renderer. The script fills the grid
              and updates the live count with the matching results. -->
         <section aria-label="Kolekcja gier" data-en-aria-label="Game collection">
@@ -573,6 +583,7 @@ SOFTWARE.
                 <option value="" data-en="All editions">Wszystkie wydania</option>
                 <option value="Fizyczne" data-en="Physical">Fizyczne</option>
                 <option value="Cyfrowe" data-en="Digital">Cyfrowe</option>
+                <option value="Fizyczne i cyfrowe" data-en="Physical and digital only">Tylko fizyczne i cyfrowe</option>
               </select>
             </label>
             <label class="filter-field" for="statusFilter">
@@ -937,6 +948,13 @@ SOFTWARE.
               </div>
               <div class="selected-platforms" id="selectedPlatforms" aria-live="polite"></div>
             </fieldset>
+            <aside class="manual-duplicate-warning" id="editConflict" hidden>
+              <p id="editConflictText" role="alert"></p>
+              <div class="bulk-selection-tools">
+                <button type="button" class="secondary" id="keepDraftChanges"></button>
+                <button type="button" class="secondary" id="loadLatestGame" data-en="Load saved version">Wczytaj zapisaną wersję</button>
+              </div>
+            </aside>
             <aside class="manual-duplicate-warning" id="manualDuplicateWarning" hidden>
               <p id="manualDuplicateText" role="status" aria-live="polite"></p>
               <div class="bulk-selection-tools">
@@ -985,6 +1003,7 @@ SOFTWARE.
           </div>
           <div id="bulkDeleteGameDetails" hidden>
             <p id="bulkDeleteDialogDescription"><span data-en="Games to delete">Liczba gier do usunięcia</span> <strong id="bulkDeleteDialogCount"></strong></p>
+            <p class="delete-platforms" id="bulkDeleteScope" hidden></p>
             <p class="delete-note" id="bulkDeleteDialogNote" data-en="This action cannot be undone.">Tej operacji nie można cofnąć.</p>
           </div>
         </div>
@@ -1008,9 +1027,10 @@ SOFTWARE.
     <!-- Deferred scripts run in document order. Load the helpers before
          app.js connects the controls and checks the current session. -->
     <script src="aero-background.js?v=20261122-readability" defer></script>
-    <script src="session-api.js?v=20261212-bulk-delete" defer></script>
-    <script src="collection-transfer.js?v=20261204-1" defer></script>
-    <script src="collection-actions.js?v=20261212-bulk-delete" defer></script>
-    <script src="app.js?v=20261212-bulk-delete" defer></script>
+    <script src="session-api.js?v=20261216-audit" defer></script>
+    <script src="collection-archive.js?v=20261216-audit" defer></script>
+    <script src="collection-transfer.js?v=20261216-audit" defer></script>
+    <script src="collection-actions.js?v=20261216-audit" defer></script>
+    <script src="app.js?v=20261216-audit" defer></script>
   </body>
 </html>

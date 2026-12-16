@@ -37,16 +37,16 @@
 
   // Scan a snapshot in a worker when possible. The main-thread fallback
   // yields between pages so the dialog can still process a close request.
-  async function createScanner(games) {
+  async function createScanner(games, groupExact) {
     const input = games.map(({ id, revision, title, platform }) => ({ id, revision, title, platform }));
-    const source = './duplicate-candidates.mjs?v=20261203';
+    const source = './duplicate-candidates.mjs?v=20261216-audit';
     let worker;
     if (typeof Worker === 'function') {
       try { worker = new Worker(new URL(source, document.baseURI), { type: 'module' }); } catch {}
     }
     if (!worker) {
       const { createCandidateScan, nextCandidatePage } = await import(source);
-      const scan = createCandidateScan(input);
+      const scan = createCandidateScan(input, undefined, { groupExact });
       let closed = false;
       return {
         async next(position) {
@@ -74,7 +74,7 @@
     };
     worker.onerror = close;
     worker.onmessageerror = close;
-    worker.postMessage({ games: input });
+    worker.postMessage({ games: input, groupExact });
     return {
       next(position) {
         return new Promise((resolve, reject) => {
@@ -148,10 +148,12 @@
     function updateControls(view) {
       const busy = Boolean(view.scan || pendingWrite);
       view.scanButton.disabled = busy;
-      view.scanButton.textContent = view.resume
-        ? text('Wznów sprawdzanie', 'Resume scan')
+      view.allPairs.disabled = busy || view.resume;
+      view.scanButton.textContent = view.paused
+        ? text('Sprawdź kolejne pary', 'Check the next pairs')
+        : view.resume ? text('Wznów sprawdzanie', 'Resume scan')
         : text('Sprawdź powtórzenia', 'Check for duplicates');
-      view.limit.hidden = !view.resume;
+      view.limit.hidden = !view.resume || view.paused;
       view.results.setAttribute('aria-busy', String(busy));
       for (const panel of view.panels) updatePanelControls(panel, busy);
     }
@@ -345,7 +347,7 @@
       view.games = null;
       view.cursor = null;
       view.completedPages = 0;
-      view.resume = false;
+      view.resume = view.paused = false;
     }
 
     function clearProposals(view) {
@@ -366,7 +368,7 @@
     // Skip empty pages until a pair appears or the cursor reaches the end.
     async function readCandidatePage(view, games) {
       if (!view.local) {
-        const scanner = await createScanner(games);
+        const scanner = await createScanner(games, !view.allPairs.checked);
         if (!current(view)) {
           scanner.close();
           return null;
@@ -388,6 +390,15 @@
 
     async function scan(view) {
       if (!current(view) || view.scan || pendingWrite) return;
+      // Keep at most one review page in the DOM. Moving to the next page
+      // does not record any decision about suggestions left behind.
+      if (view.paused && view.panels.length) {
+        if (!confirm(text('Pominąć pozostałe propozycje na tej stronie i sprawdzić kolejne pary?',
+          'Skip the remaining suggestions on this page and check the next pairs?'))) return;
+        view.panels.forEach(removePanel);
+        view.panels = [];
+      }
+      view.paused = false;
       const controller = new AbortController();
       view.scan = controller;
       const resuming = view.resume;
@@ -403,6 +414,7 @@
         const games = options.getGames?.();
         if (resuming && view.games && view.games !== games) { collectionChanged(view); return; }
         view.games = games;
+        let batches = 0;
         do {
           const body = { action: 'ai-duplicates-scan' };
           let page;
@@ -431,6 +443,14 @@
           if (page) view.local.page = null;
           view.completedPages++;
           result.pairs.forEach(pair => addPanel(view, pair, view.nextPanel++));
+          // Offer decisions promptly even in a very large group. Limit
+          // automatic work when previous dismissals leave a page empty.
+          if (view.cursor && (view.panels.length >= 24 || ++batches >= 4)) {
+            view.resume = view.paused = true;
+            status(view, 'Sprawdzono część kolekcji. Możesz ocenić wyniki lub przejść do kolejnych par.',
+              'Part of the collection is checked. Review the results or continue with the next pairs.');
+            return;
+          }
           if (view.cursor && view.completedPages === 1) {
             status(view, 'Sprawdzam kolejne pary…', 'Checking more pairs…');
           }
@@ -459,6 +479,21 @@
       }
     }
 
+    async function submitReview(view, panel, action) {
+      const send = () => options.request({ ...action, ticket: panel.pair.ticket }, view.generation);
+      try {
+        return await send();
+      } catch (error) {
+        // Only a definitive expiry is safe to retry. Network failures and
+        // actual revision conflicts still follow normal reconciliation.
+        if (!current(view) || error?.status !== 409 || error.payload?.expired !== true) throw error;
+        const result = await options.request({ action: 'ai-duplicates-scan', renew: panel.pair.ticket }, view.generation);
+        if (!current(view) || !result?.ticket) throw error;
+        panel.pair.ticket = result.ticket;
+        return send();
+      }
+    }
+
     async function dismiss(view, panel) {
       if (!current(view) || pendingWrite || view.scan) return;
       pendingWrite = true;
@@ -467,7 +502,7 @@
       try {
         await options.ensureReady(view.generation);
         if (!current(view)) return;
-        const result = await options.request({ action: 'ai-duplicates-dismiss', ticket: panel.pair.ticket }, view.generation);
+        const result = await submitReview(view, panel, { action: 'ai-duplicates-dismiss' });
         if (!current(view)) return;
         if (result?.dismissed !== true) throw new Error('Invalid duplicate dismissal response');
         removePanel(panel);
@@ -503,9 +538,9 @@
         // Do not attach a cancellation signal to a collection write. Closing
         // the dialog must not make the result of a confirmed update ambiguous.
         writeDispatched = true;
-        const result = await options.request({ action: 'ai-duplicates-apply', ticket: panel.pair.ticket,
+        const result = await submitReview(view, panel, { action: 'ai-duplicates-apply',
           mode, keepId, ...(mode === 'merge' && panel.coverId ? { coverId: panel.coverId } : {}),
-          confirmed: true, delta: true }, view.generation);
+          confirmed: true, delta: true });
         if (!options.isCurrent(view.generation)) return;
         if (!Array.isArray(result?.games)
           && !(result?.game?.id === keepId && affected.includes(result?.deletedId) && result.deletedId !== keepId)) {
@@ -538,7 +573,14 @@
           } catch { /* Keep the original error if the refresh also fails. */ }
         }
         if (!current(view)) return;
-        if (uncertain || error?.status === 409) clearProposals(view);
+        if (uncertain || error?.status === 409) {
+          resetScan(view);
+          view.panels = view.panels.filter(item => {
+            if (!affected.includes(item.pair.left.id) && !affected.includes(item.pair.right.id)) return true;
+            removePanel(item);
+            return false;
+          });
+        }
         if (uncertain && refreshed) {
           status(view, 'Odświeżono kolekcję po przerwanym zapisie. Sprawdź, które wpisy pozostały.',
             'The collection was refreshed after the interrupted save. Check which entries remain.', true);
@@ -575,6 +617,16 @@
         'Najpierw aplikacja sprawdza wpisy o tym samym tytule i zestawie platform. Następnie Google Gemini ocenia podobne pary na podstawie tytułów i platform. Przejrzyj propozycje przed zapisaniem zmian.',
         'The app checks entries with the same title and set of platforms first. Google Gemini then evaluates similar pairs using their titles and platforms. Review the suggestions before saving changes.');
       explanation.id = 'duplicatesExplanation';
+      const mode = element(body, 'label', 'duplicates-mode');
+      view.allPairs = element(mode, 'input');
+      view.allPairs.type = 'checkbox';
+      view.allPairs.id = 'duplicatesAllPairs';
+      labelNode(element(mode, 'span'),
+        'Porównaj każdy egzemplarz z każdym. Domyślnie jeden wpis reprezentuje grupę identycznych tytułów i platform.',
+        'Compare every copy with every other copy. By default one entry represents each group of identical titles and platforms.');
+      labelNode(element(body, 'p'),
+        'Po 15 minutach aplikacja ponownie sprawdzi aktualność pary przed zapisem decyzji.',
+        'After 15 minutes the app rechecks the pair before saving your decision.');
       view.scanButton = control(body, 'primary');
       view.scanButton.id = 'duplicatesScan';
       view.scanButton.addEventListener('click', () => void scan(view));
@@ -634,7 +686,7 @@
     button.addEventListener('click', open);
     backdrop.addEventListener('click', event => { if (event.target === backdrop) close(); });
     document.addEventListener('keydown', event => {
-      if (!opened) return;
+      if (!opened || backdrop.hidden) return;
       if (event.key === 'Escape') { event.preventDefault(); close(); return; }
       if (event.key !== 'Tab') return;
       const controls = [...opened.dialog.querySelectorAll('button, input')]
@@ -650,7 +702,10 @@
       }
     });
     backdrop.hidden = true;
-    return { open, close, clearPrivateData: () => close(false), refreshLanguage };
+    return { open, close, clearPrivateData: () => close(false), refreshLanguage,
+      suspend() { if (opened) backdrop.hidden = true; },
+      resume() { if (opened) backdrop.hidden = false; },
+    };
   }
 
   window.SavepointDuplicates = Object.freeze({ create });

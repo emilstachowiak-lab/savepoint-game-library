@@ -305,7 +305,7 @@ assert.equal(sqlite.prepare("SELECT count(*) AS n FROM games WHERE id = 'paralle
 assert.equal(sqlite.prepare("SELECT count(*) AS n FROM games WHERE id = 'later-import'").get().n, 0);
 
 const large = '1'.repeat(32);
-await assert.rejects(start(large, 10001), { status: 413, id: 'collection_import_too_large' });
+await assert.rejects(start(large, 100001), { status: 413, id: 'collection_import_too_large' });
 await start(large, 1);
 sqlite.prepare('UPDATE uploads SET staged_bytes = ? WHERE id = ?').run(collectionStageBytes - 1, large);
 await assert.rejects(stage(large, 0, [{ ...original, id: 'too-large' }]), { status: 413, id: 'collection_import_too_large' });

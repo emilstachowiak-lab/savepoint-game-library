@@ -694,13 +694,27 @@ html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
   cursor: pointer;
 }
 
+.app-menu-item.backup-option { min-height: 36px; cursor: pointer; }
+.backup-option input { margin: 0; width: 16px; height: 16px; }
+.app-menu-item:disabled { cursor: wait; opacity: .65; }
+
+#themeLoadWarning, #coverQuotaWarning, #collectionTransferStatus {
+  margin-block: 10px;
+  padding: 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#retryThemeStyle { margin: 4px; }
+
 .bulk-card-select input { margin: 0; }
 .manual-duplicate-warning p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .duplicates-undo { margin-block: 0 8px; }
 
 .collection-undo {
   position: fixed;
-  z-index: 41;
+  z-index: 19;
   bottom: 18px;
   left: 50%;
   width: max-content;
@@ -710,7 +724,7 @@ html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
 }
 
 :is(.bulk-editor, .bulk-current-game, .bulk-card-select, .collection-undo)[hidden],
-body:has(#duplicatesBackdrop.open .duplicates-undo) #collectionUndo {
+.modal-backdrop.open ~ #collectionUndo {
   display: none;
 }
 
