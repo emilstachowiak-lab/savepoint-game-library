@@ -133,8 +133,8 @@ function applySessionMetadata(metadata, anchor) {
 // and prior visibility so a successful passive check can restore them.
 function suspendPrivateView() {
   if (!authenticated || logoutPending) return;
-  aiImportController?.clearPrivateData();
-  duplicatesController?.clearPrivateData();
+  aiImportController?.suspend?.();
+  duplicatesController?.suspend?.();
   clearAiCoverSearch();
   clearCoverPreview();
   if (!privacySuspended) {
@@ -194,9 +194,12 @@ async function revalidatePrivateSession(expiredCandidate = false) {
       privacyVisibility = null;
       for (const [node, hidden] of visibility || []) node.hidden = hidden;
       document.documentElement?.classList.remove('privacy-suspended');
+      aiImportController?.resume?.();
+      duplicatesController?.resume?.();
       $('appShell').hidden = false;
       $('authScreen').hidden = true;
-      if (renderedCollectionMetadata && (gridRenderPending || renderedCollectionMetadata.language !== uiLanguage
+      if (searchFramePending) flushPendingSearch();
+      else if (renderedCollectionMetadata && (gridRenderPending || renderedCollectionMetadata.language !== uiLanguage
         || renderedCollectionMetadata.games !== games)) render();
       if ($('modalBackdrop')?.classList.contains('open') && typeof updateCoverPreview === 'function') {
         updateCoverPreview(true);
@@ -406,27 +409,29 @@ async function completeCollectionSnapshot(original, generation, deadline) {
 // A full games array replaces the snapshot. Delta replies patch saved records
 // or remove deleted IDs. AI batch additions can include records from a replay.
 function applyCollectionReply(result, action, body) {
-  const invalidDelta = () => uiError('Serwer zwrócił niekompletną odpowiedź. Odśwież kolekcję.',
-    'The server returned an incomplete response. Reload the collection.');
+  // Even HTTP 200 must be reconciled if the receipt is incomplete.
+  const invalidDelta = () => Object.assign(uiError('Serwer zwrócił niekompletną odpowiedź. Odśwież kolekcję.',
+    'The server returned an incomplete response. Reload the collection.'), { status: 200 });
   if (action === 'collection-bulk-delete') {
     const requested = body.games;
     const deleted = Array.isArray(result.deletedIds) ? new Set(result.deletedIds) : new Set();
-    if (deleted.size !== requested.length || requested.some(([id]) => !deleted.has(id))) {
-      // A successful HTTP response with incomplete IDs needs a full reload.
-      // Keep local games intact until the caller can reconcile the write.
-      const error = invalidDelta();
-      error.status = 200;
-      throw error;
+    if (deleted.size !== requested.length || result.deletedIds.length !== requested.length
+        || requested.some(([id]) => !deleted.has(id))) {
+      throw invalidDelta();
     }
     games = games.filter(game => !deleted.has(game.id));
-  } else if (Array.isArray(result.games)) games = result.games;
-  else if (action === 'ai-add' && Array.isArray(result.addedGames)
-    || action === 'collection-undo' && Array.isArray(result.restoredGames) && result.restoredGames.length) {
-    const byId = new Map(games.map(game => [game.id, game]));
-    for (const game of action === 'ai-add' ? result.addedGames : result.restoredGames) byId.set(game.id, game);
-    games = [...byId.values()];
-  } else if (action === 'collection-bulk-edit' && Array.isArray(result.updatedGames) && result.updatedGames.length) {
-    const updated = new Map(result.updatedGames.map(game => [game.id, game]));
+  } else if (action === 'collection-bulk-edit') {
+    const patches = result.updatedGames;
+    if (!Array.isArray(patches) || patches.length !== body.games.length) throw invalidDelta();
+    const updated = new Map(patches.map(game => [game?.id, game]));
+    for (const [id] of body.games) {
+      const patch = updated.get(id);
+      if (!patch || !/^[a-f0-9]{64}$/.test(patch.revision)
+          || ![patch.platform, patch.edition, patch.status].every(value => typeof value === 'string' && value)
+          || (body.status && patch.status !== body.status) || (body.edition && patch.edition !== body.edition)) {
+        throw invalidDelta();
+      }
+    }
     const next = games.map(game => {
       const patch = updated.get(game.id);
       if (!patch) return game;
@@ -436,6 +441,12 @@ function applyCollectionReply(result, action, body) {
     });
     if (updated.size) throw invalidDelta();
     games = next;
+  } else if (Array.isArray(result.games)) games = result.games;
+  else if (action === 'ai-add' && Array.isArray(result.addedGames)
+    || action === 'collection-undo' && Array.isArray(result.restoredGames) && result.restoredGames.length) {
+    const byId = new Map(games.map(game => [game.id, game]));
+    for (const game of action === 'ai-add' ? result.addedGames : result.restoredGames) byId.set(game.id, game);
+    games = [...byId.values()];
   } else if ((action === 'save' || action === 'delete' || action === 'ai-duplicates-apply')
       && (result.game || typeof result.deletedId === 'string')) {
     let next = games.filter(game => game.id !== result.deletedId);
@@ -501,15 +512,17 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
   }
   // The format header selects the server's byte limit before it parses JSON.
   // Measure UTF-8 bytes here so non-ASCII titles count the same on both sides.
-  const requestBody = body ? JSON.stringify(body) : undefined;
+  const restore = action === 'restore-cover' && options.coverBytes instanceof Uint8Array;
+  const requestBody = restore ? options.coverBytes : body ? JSON.stringify(body) : undefined;
   const rowGroup = action === 'collection-upload-group';
   const largeAiChunk = action === 'ai-upload-chunk' && options.largeAiChunk === true;
   const bulkFormat = action === 'collection-bulk-edit' ? 'bulk-edit'
     : action === 'collection-bulk-delete' ? 'bulk-delete' : null;
-  const uploadFormat = rowGroup ? 'rows' : largeAiChunk ? 'ai-large-chunk' : bulkFormat;
+  const uploadFormat = restore ? 'cover' : rowGroup ? 'rows' : largeAiChunk ? 'ai-large-chunk'
+    : action === 'save' && body.game ? 'game' : bulkFormat;
   const requestLimit = bulkFormat ? MAX_BULK_REQUEST_BYTES
     : uploadFormat ? MAX_UPLOAD_REQUEST_BYTES : MAX_REQUEST_BYTES;
-  if (requestBody && new TextEncoder().encode(requestBody).byteLength > requestLimit) {
+  if (!restore && requestBody && new TextEncoder().encode(requestBody).byteLength > requestLimit) {
     if (rowGroup) throw uiError('Wpis kolekcji jest za duży.', 'A collection entry is too large.');
     if (largeAiChunk) throw uiError('Fragment zdjęcia jest za duży.', 'A photo chunk is too large.');
     if (bulkFormat) throw uiError('Zaznaczenie jest zbyt duże do wykonania tej operacji naraz. Wybierz mniej gier.',
@@ -546,7 +559,11 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
           'Accept-Language': uiLanguage,
           'X-Savepoint-Collection': 'paged',
           ...(!query && (method === 'GET' || action === 'login') ? { 'X-Savepoint-Collection-Ranges': '1' } : {}),
-          ...(body ? { 'Content-Type': 'application/json' } : {}),
+          ...(restore ? {
+            'Content-Type': 'application/octet-stream',
+            'X-Savepoint-Game': body.id,
+            'X-Savepoint-Revision': body.revision,
+          } : body ? { 'Content-Type': 'application/json' } : {}),
           ...(uploadFormat ? { 'X-Savepoint-Upload-Format': uploadFormat } : {}),
         },
         body: requestBody,
@@ -586,6 +603,10 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
         const error = typeof result?.error === 'string' && result.error ? new Error(result.error) : fallback;
         error.status = response.status;
         error.payload = result ?? {};
+        if (response.status === 429) {
+          const retry = Number(response.headers?.get?.('Retry-After'));
+          if (Number.isSafeInteger(retry) && retry > 0) error.retrySeconds = retry;
+        }
         error.hostUnavailable = response.status === 503 && result === null;
         if (response.status === 401 && authenticated && !isLogout && action !== 'login') {
           if (isSessionCheck) void performLogout();

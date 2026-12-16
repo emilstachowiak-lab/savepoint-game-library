@@ -110,6 +110,13 @@ async function legacyPage(db, key, body) {
 
 export async function scanDuplicates(db, env, session, body) {
   const key = await secret(session);
+  // A renewed ticket authorizes exactly the original signed revisions.
+  // Never send the pair to the model again just because review took time.
+  if (Object.hasOwn(body, 'renew')) {
+    const pair = await reviewedPair(session, body.renew, true);
+    if (!(await matchPairs(db, [pair], false)).length) stale();
+    return issueReview(key, ...pair);
+  }
   const legacy = !Object.hasOwn(body, 'pairs');
   const { proposed, cursor } = legacy ? await legacyPage(db, key, body) : { proposed: body.pairs, cursor: null };
   const pairs = await matchPairs(db, proposed, legacy);
@@ -132,15 +139,20 @@ export async function scanDuplicates(db, env, session, body) {
   const review = await Promise.all(pairs.map(async ({ left, right, coversMatch }, index) => {
     if (!accepted.has(index)) return null;
     return { left, right, coversMatch, recommendation: sameDetails(left, right, coversMatch) ? 'delete' : 'merge',
-      ticket: await sign(key, ['review', now() + 900, reference(left), reference(right)]) };
+      ...await issueReview(key, reference(left), reference(right)) };
   }));
   return { pairs: review.filter(Boolean), limited: cursor !== null, cursor };
 }
 
-async function reviewedPair(session, value) {
+async function issueReview(key, left, right) {
+  const expiresAt = now() + 900;
+  return { expiresAt, ticket: await sign(key, ['review', expiresAt, left, right]) };
+}
+
+async function reviewedPair(session, value, renewing = false) {
   const ticket = await verify(await secret(session), value);
   if (!Array.isArray(ticket) || ticket.length !== 4 || ticket[0] !== 'review') invalid();
-  if (ticket[1] <= now()) stale();
+  if (ticket[1] <= now() && !renewing) fail(409, 'ai_duplicates_stale', { expired: true });
   const contenders = ticket.slice(2);
   if (!contenders.every(pair => Array.isArray(pair) && pair.length === 2 && isGameId(pair[0]) && isRevision(pair[1]))
     || contenders[0][0].toLowerCase() === contenders[1][0].toLowerCase()) invalid();
@@ -169,6 +181,8 @@ export async function dismissDuplicate(db, session, body) {
       ON CONFLICT(left_id, right_id) DO UPDATE SET left_revision = excluded.left_revision, right_revision = excluded.right_revision
       WHERE dismissed_duplicates.left_revision <> excluded.left_revision
          OR dismissed_duplicates.right_revision <> excluded.right_revision`, ...pair),
+    // A backup or confirmed replacement must also notice a new review decision.
+    db.prepare('UPDATE collection_revision SET version = version + 1 WHERE key = 1 AND changes() = 1'),
   ]);
   return { dismissed: true };
 }

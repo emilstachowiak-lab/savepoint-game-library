@@ -343,7 +343,7 @@ function harness(options = {}) {
   },
   clearTimeout(timer) { if(timer)timer.cleared=true; },
   crypto:{randomUUID:()=>'synthetic-new-id'},
-  TextEncoder,
+  TextEncoder, AbortController, Blob, atob,
   btoa:value=>Buffer.from(value,'latin1').toString('base64'),
   URL,
   confirm() { throw new Error('Deletion must use the in-page confirmation dialog'); },

@@ -34,6 +34,31 @@ async function scanMissing(test) {
 async function main() {
  {
   const test=harness();
+  test.seed([game]);test.context.render();
+  const index=await scanMissing(test);
+  test.respond(index,200,{ok:true,backup:{status:'quota'}});await flush();
+  assert.equal(test.nodes.coverQuotaWarning.hidden,false);
+  test.runTimers(750);await flush();
+  assert.equal(test.requests.length,index+1,'Do not spin on an exhausted quota');
+  test.seed([{...game}]);test.context.render();test.runTimers(750);await flush();
+  assert.equal(requestBody(test,index+1).action,'backup-cover');
+  test.respond(index+1,200,{ok:true,backup:{status:'saved'}});await flush();
+  assert.equal(test.nodes.coverQuotaWarning.hidden,true);
+  console.log('PASS: exhausted storage is visible and a later collection refresh can recover the cover');
+ }
+ {
+  const test=harness();
+  test.seed([game]);test.context.openModal(game);
+  test.nodes.coverPreview.onerror();test.runTimers(200);await flush();
+  assert.equal(requestBody(test,0).action,'preview-cover');
+  test.respond(0,422,{ok:false,error:'Nieobsługiwane źródło',errorEnglish:'Unsupported source'});
+  await flush();
+  assert.equal(test.nodes.coverPreviewStatus.textContent,'Nieobsługiwane źródło');
+  assert.equal(test.nodes.coverPreviewPlaceholder.hidden,false);
+  console.log('PASS: a failed saved preview reports the server reason for rejecting the source');
+ }
+ {
+  const test=harness();
   const {createCoverflow}=await import('../public/theme-3d.mjs');
   test.seed([game]);
   test.context.render();

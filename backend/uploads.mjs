@@ -5,9 +5,9 @@ const limits = {
   ai: { max: 2097152, chunk: 45000, ttl: 900, perOwner: 2, busy: 'ai_upload_limit' },
   collection: { max: 16777216, chunk: 32768, ttl: 120, perOwner: 4, busy: 'collection_upload_busy' },
 };
-export const isRowUpload = mode => mode === 'rows:migrate' || mode === 'rows:replace';
-export const collectionRowLimit = 10000;
-export const collectionStageBytes = 32 * 1024 * 1024;
+export const isRowUpload = mode => mode === 'rows:migrate' || mode === 'rows:replace' || mode === 'rows:backup';
+export const collectionRowLimit = 100000;
+export const collectionStageBytes = 40 * 1024 * 1024;
 export const collectionReceiptSeconds = 600;
 export const aiLargeChunkFormat = 'ai-large-chunk';
 const aiLargeChunkBytes = 128 * 1024;
@@ -31,8 +31,9 @@ export async function uploadStart(db, session, kind, body) {
   const { max, chunk, ttl, perOwner, busy } = limits[kind];
   const { size } = body;
   const collection = kind === 'collection';
-  const staged = collection && body.format === 'rows';
-  const mode = collection ? (staged ? 'rows:' + body.mode : body.mode) : null;
+  const backup = collection && body.format === 'backup' && body.mode === 'replace';
+  const staged = backup || collection && body.format === 'rows';
+  const mode = backup ? 'rows:backup' : collection ? (staged ? 'rows:' + body.mode : body.mode) : null;
   const replace = collection && body.mode === 'replace';
   const expectedVersion = collection ? body.expectedCollectionVersion : undefined;
   if (!Number.isSafeInteger(size)) issue(kind, 'invalid');
@@ -89,7 +90,7 @@ function uploadId(kind, value) {
 
 export async function uploadState(db, session, kind, value, { countStagedBytes = false } = {}) {
   const id = uploadId(kind, value);
-  const stageSize = countStagedBytes ? `, CASE WHEN mode IN ('rows:migrate', 'rows:replace')
+  const stageSize = countStagedBytes ? `, CASE WHEN mode IN ('rows:migrate', 'rows:replace', 'rows:backup')
     AND state = 'uploading' THEN COALESCE(${sumStageBytes}, 0) END AS total_staged_bytes` : '';
   const state = await sql(db, `SELECT *${stageSize}
     FROM uploads WHERE id = ? AND owner = ? AND kind = ? AND expires > ?`, id, session.token, kind, now()).first();
@@ -106,15 +107,15 @@ export async function uploadAppend(db, session, kind, body, { largeChunk = false
   return storePart(db, session, kind, id, offset, offset + binary.length, data, false);
 }
 
-export function uploadRowGroup(db, session, value, offset, count, data) {
+export function uploadRowGroup(db, session, value, offset, count, data, decisions = false) {
   const id = uploadId('collection', value);
   const end = offset + count;
   if (!Number.isSafeInteger(end)) issue('collection', 'invalid');
-  return storePart(db, session, 'collection', id, offset, end, data, true);
+  return storePart(db, session, 'collection', id, offset, end, data, true, decisions);
 }
 
 // Offsets count rows for staged imports and decoded bytes for binary uploads.
-async function storePart(db, session, kind, id, offset, end, data, staged) {
+async function storePart(db, session, kind, id, offset, end, data, staged, decisions = false) {
   const time = now();
   const newBytes = staged ? encoder.encode(data).length : 0;
   const results = await db.batch([
@@ -123,9 +124,10 @@ async function storePart(db, session, kind, id, offset, end, data, staged) {
       SELECT id, ?, ? FROM uploads WHERE id = ? AND owner = ? AND kind = ?
         AND state = 'uploading' AND expires > ? AND offset = ? AND size >= ?
         AND (kind <> 'collection' OR (substr(mode, 1, 5) = 'rows:') = ?)
+        AND (? = 0 OR mode = 'rows:backup')
         AND (? = 0 OR ${storedStageBytes} + ? <= ?)
       ON CONFLICT(upload_id, offset) DO NOTHING`, offset, data, id, session.token, kind, time, offset, end,
-    Number(staged), newBytes, newBytes, collectionStageBytes),
+    Number(staged), Number(decisions), newBytes, newBytes, collectionStageBytes),
     // Keep this UPDATE next to the INSERT so changes() advances the offset only once.
     sql(db, `UPDATE uploads SET offset = ?, expires = CASE WHEN kind = 'collection' THEN ? ELSE expires END,
         staged_bytes = CASE WHEN ? > 0 THEN COALESCE(staged_bytes + ?, ${storedStageBytes}) ELSE staged_bytes END
@@ -138,6 +140,7 @@ async function storePart(db, session, kind, id, offset, end, data, staged) {
   ]);
   const state = results[3].results[0];
   if (!state) issue(kind, 'missing');
+  if (decisions && state.mode !== 'rows:backup') issue(kind, 'invalid');
   if (kind === 'collection' && isRowUpload(state.mode) !== staged) issue(kind, 'invalid');
   if (state.state !== 'uploading') fail(409, 'collection_upload_uncertain');
   if (staged && state.offset === offset && state.total_staged_bytes + newBytes > collectionStageBytes) {

@@ -243,7 +243,7 @@ export async function suggestCovers(db, env, result, deadline, manual = false) {
     }
     if (primaryTimeout && missing.some(game => !result.candidates[game.index].coverUrl)) throw primaryTimeout;
   } catch (error) {
-    if (manual && error instanceof ApiError && ['ai_provider_rate_limited', 'ai_provider_timeout'].includes(error.id)) throw error;
+    if (manual && error instanceof ApiError && ['ai_rate_limited', 'ai_provider_rate_limited', 'ai_provider_timeout'].includes(error.id)) throw error;
     result.coverSearch = 'unavailable';
   }
   return result;

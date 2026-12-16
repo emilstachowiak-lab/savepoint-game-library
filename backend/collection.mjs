@@ -75,6 +75,7 @@ const guardVersion = (db, version) => check(db, `EXISTS(${readVersion} AND versi
 const textBytes = ['title', 'platform', 'cover_url', 'edition', 'status']
   .map(field => `length(CAST(${field} AS BLOB))`).join(' + ');
 const rowBytes = `256 + ${textBytes}`;
+const maxLegacyRows = 10000;
 const maxLegacyBytes = 20 * 1024 * 1024;
 const publicColumns = [...columns, 'revision'];
 const fullCollectionQuery = `WITH collection_size AS (
@@ -86,7 +87,7 @@ const fullCollectionQuery = `WITH collection_size AS (
   SELECT ${publicColumns.map(() => 'NULL').join(',')} FROM collection_size WHERE game_count > ?1 OR bytes > ?2`;
 
 export async function listGames(db) {
-  const games = await rows(sql(db, fullCollectionQuery, collectionRowLimit, maxLegacyBytes));
+  const games = await rows(sql(db, fullCollectionQuery, maxLegacyRows, maxLegacyBytes));
   if (games[0]?.id === null) fail(409, 'collection_refresh_required');
   return games.map(publicGame);
 }
@@ -382,8 +383,12 @@ async function finishRowUpload(db, session, state) {
   if (state.size > collectionRowLimit || state.total_staged_bytes > collectionStageBytes) {
     fail(413, 'collection_import_too_large');
   }
-  const selected = 'FROM upload_chunks, json_each(upload_chunks.data) WHERE upload_id = ?';
-  const mode = state.mode.slice(5);
+  // Backup uploads can contain two shapes. Games have seven columns and
+  // review decisions are ID pairs. Both must commit in the same transaction.
+  const backup = state.mode === 'rows:backup';
+  const selected = 'FROM upload_chunks, json_each(upload_chunks.data) WHERE upload_id = ?'
+    + (backup ? ' AND json_array_length(value) = 7' : '');
+  const mode = backup ? 'replace' : state.mode.slice(5);
   const commands = [
     sessionGuard(db, session),
     check(db, `EXISTS(SELECT 1 FROM uploads WHERE id = ? AND owner = ?
@@ -395,20 +400,34 @@ async function finishRowUpload(db, session, state) {
   commands.push(sql(db, `INSERT INTO games(${columns.join(',')}) SELECT ${fields} ${selected}
     ${importConflictClause}`, state.id),
   sql(db, "UPDATE uploads SET inserted = changes(), state = 'done', expires = ? WHERE id = ?",
-    now() + collectionReceiptSeconds, state.id),
-  sql(db, 'DELETE FROM upload_chunks WHERE upload_id = ?', state.id),
+    now() + collectionReceiptSeconds, state.id));
+  if (backup) {
+    // Match the index first, then require exact ID casing. Imported games get
+    // fresh revisions, so never reuse revision strings from the backup.
+    commands.push(sql(db, `INSERT INTO dismissed_duplicates(left_id, left_revision, right_id, right_revision)
+      SELECT l.id, l.revision, r.id, r.revision
+      FROM upload_chunks c CROSS JOIN json_each(c.data) p
+      JOIN games l ON l.id = json_extract(p.value, '$[0]') COLLATE NOCASE
+      JOIN games r ON r.id = json_extract(p.value, '$[1]') COLLATE NOCASE
+      WHERE c.upload_id = ? AND json_array_length(p.value) = 2
+        AND l.id = json_extract(p.value, '$[0]') COLLATE BINARY
+        AND r.id = json_extract(p.value, '$[1]') COLLATE BINARY`, state.id),
+    check(db, 'changes() = (SELECT size - inserted FROM uploads WHERE id = ?)', state.id));
+  }
+  commands.push(sql(db, 'DELETE FROM upload_chunks WHERE upload_id = ?', state.id),
   sql(db, 'SELECT inserted FROM uploads WHERE id = ?', state.id));
   try {
     return (await db.batch(commands)).at(-1).results[0].inserted;
   } catch (error) {
-    if (String(error?.message).includes('NOT NULL constraint failed: games.revision')) fail(409, conflict);
+    if (String(error?.message).includes('NOT NULL constraint failed: games.revision')
+      || String(error?.message).includes('UNIQUE constraint failed: dismissed_duplicates.')) fail(409, conflict);
     throw error;
   }
 }
 
 async function finishCollectionUpload(db, session, state) {
   const expectedVersion = state.expected_collection_version;
-  const replacing = state.mode === 'replace' || state.mode === 'rows:replace';
+  const replacing = state.mode === 'replace' || state.mode === 'rows:replace' || state.mode === 'rows:backup';
   try {
     // Older in-progress replacements have no trustworthy starting revision.
     if (replacing && !versionMatches(expectedVersion)) fail(409, 'collection_changed');
@@ -435,6 +454,22 @@ async function finishCollectionUpload(db, session, state) {
   }
 }
 
+const decisionPair = pair => Array.isArray(pair) && pair.length === 2 && pair.every(isGameId)
+  && pair[0] < pair[1] && pair[0].toLowerCase() !== pair[1].toLowerCase();
+
+// Continue in primary-key order. Reject a mixed snapshot if any game or
+// decision changed between the collection read and this page.
+async function backupDecisions(db, { collectionVersion, after }) {
+  if (!versionMatches(collectionVersion) || after != null && !decisionPair(after)) fail(400, 'collection_invalid_page');
+  const [version, page] = await db.batch([
+    db.prepare(readVersion),
+    sql(db, `SELECT left_id, right_id FROM dismissed_duplicates
+      WHERE (left_id, right_id) > (?, ?) ORDER BY left_id, right_id LIMIT 512`, ...(after ?? ['', ''])),
+  ]);
+  if (version.results[0].version !== collectionVersion) fail(409, 'collection_changed');
+  return { decisions: page.results.map(row => [row.left_id, row.right_id]) };
+}
+
 export async function collectionAction(db, session, action, body, snapshot = () => readFullCollection(db)) {
   switch (action) {
     case 'save': return saveGame(db, session, body, snapshot);
@@ -455,12 +490,23 @@ export async function collectionAction(db, session, action, body, snapshot = () 
       const { inserted } = await insertGames(db, session, await importRows(body.games), action, { expectedVersion });
       return { inserted, ...await snapshot() };
     }
-    case 'collection-version': return { collectionVersion: await collectionVersion(db) };
+    case 'collection-version':
+      if (body.details) return db.prepare(`SELECT version AS collectionVersion,
+        (SELECT count(*) FROM games) AS gameCount, (SELECT count(*) FROM dismissed_duplicates) AS decisionCount
+        FROM collection_revision WHERE key = 1`).first();
+      return { collectionVersion: await collectionVersion(db) };
+    case 'collection-backup-decisions': return backupDecisions(db, body);
     case 'collection-upload-start': return uploadStart(db, session, 'collection', body);
     case 'collection-upload-chunk': return uploadAppend(db, session, 'collection', body);
     case 'collection-upload-group': {
-      if (!Array.isArray(body.games) || body.games.length < 1 || body.games.length > 128
+      const decisions = Object.hasOwn(body, 'decisions');
+      const group = decisions ? body.decisions : body.games;
+      if (!Array.isArray(group) || group.length < 1 || group.length > 128
         || !Number.isSafeInteger(body.offset) || body.offset < 0) fail(422, 'invalid_game_collection');
+      if (decisions) {
+        if (body.games !== undefined || !group.every(decisionPair)) fail(422, 'invalid_game_collection');
+        return uploadRowGroup(db, session, body.uploadId, body.offset, group.length, JSON.stringify(group), true);
+      }
       const games = await importRows(body.games, body.offset);
       return uploadRowGroup(db, session, body.uploadId, body.offset, games.length,
         JSON.stringify(games.map(game => columns.map(key => game[key]))));

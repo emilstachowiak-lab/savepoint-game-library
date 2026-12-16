@@ -76,21 +76,43 @@
   const aquariumStyle = themeStyles.find(link => link.getAttribute('data-3d-background-style') === 'aquarium');
   const usesThreeDAquarium = () => theme === '3d' && threeDBackground === 'aquarium';
 
+  let failedTheme = '';
+  let stylesheetRetry;
+  let refreshOnFailure;
+
+  function retryThemeStyle() {
+    if (!failedTheme) return;
+    theme = failedTheme;
+    failedTheme = '';
+    refreshOnFailure?.();
+  }
+
   function loadThemeStyles(initial = false) {
     // Leave the links in document order so theme overrides use the same cascade.
     for (const link of themeStyles) {
       const neededForThreeD = link === aquariumStyle && usesThreeDAquarium() && !aquariumStyleFailed;
       if (!link.hasAttribute('href') && (link.dataset.themes.split(' ').includes(theme) || neededForThreeD)) {
         if (initial) link.setAttribute('blocking', 'render');
-        link.addEventListener('error', () => {
-          link.removeAttribute('href');
-          link.removeAttribute('blocking');
-        }, { once: true });
         link.href = link.dataset.themeStyle;
       }
     }
   }
 
+  for (const link of themeStyles) {
+    link.addEventListener('error', () => {
+      link.removeAttribute('href');
+      link.removeAttribute('blocking');
+      // Ignore a late failure for another theme or an optional 3D background.
+      if (!link.dataset.themes.split(' ').includes(theme)) return;
+      failedTheme = theme;
+      theme = 'aero';
+      setThemeAttributes();
+      refreshOnFailure?.();
+      // Leave the saved preference intact. A transient failure gets one
+      // automatic retry, then the explicit retry button or online event.
+      if (!stylesheetRetry) stylesheetRetry = setTimeout(retryThemeStyle, 2000);
+    });
+  }
   loadThemeStyles(true);
 
   function initializeAppearance() {
@@ -309,6 +331,8 @@
       root.dataset.classic3Background = displayedClassic3;
       root.dataset.dosBackground = displayedDos;
       for (const control of themeControls) control.value = theme;
+      const warning = document.getElementById('themeLoadWarning');
+      if (warning) warning.hidden = !failedTheme;
       // Decorative Mac captions never participate in the existing theme layouts.
       for (const caption of macCaptions) caption.hidden = !macThemes.includes(theme);
       // Each caption belongs exclusively to its own group of optional skins.
@@ -395,8 +419,13 @@
       document.dispatchEvent(new Event('savepoint:themechange'));
     }
 
+    refreshOnFailure = refresh;
+    document.getElementById('retryThemeStyle')?.addEventListener('click', retryThemeStyle);
     for (const control of themeControls) {
       control.addEventListener('change', () => {
+        clearTimeout(stylesheetRetry);
+        stylesheetRetry = null;
+        failedTheme = '';
         theme = normalizeTheme(control.value);
         savePreference(THEME_KEY, theme);
         for (const background of backgrounds) background.retryDownload();
@@ -483,6 +512,7 @@
     }
     document.addEventListener('visibilitychange', refresh);
     addEventListener('online', () => {
+      retryThemeStyle();
       for (const background of backgrounds) background.retryDownload();
       if (theme === '3d') retryThreeDBackground();
       refresh();

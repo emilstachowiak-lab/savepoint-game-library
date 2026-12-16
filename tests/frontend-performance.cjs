@@ -86,8 +86,15 @@ function renderHarness(source) {
   const nodes = Object.fromEntries(ids.map(id => {
     let html = '', text = '', value = '', options = [];
     const children = [];
+    const preset = id === 'statusFilter' ? ['', 'Ograna', 'Do ogrania', 'W trakcie']
+      : id === 'editionFilter' ? ['', 'Fizyczne', 'Cyfrowe', 'Fizyczne i cyfrowe'] : [];
+    const values = new Map(preset.map(value => [value, { value, dataset: {} }]));
     return [id, {
-      querySelectorAll() { return []; },
+      querySelectorAll(selector) { return selector === 'option' ? [...values.values()] : []; },
+      append(option) {
+        values.set(option.value, option);
+        option.remove = () => values.delete(option.value);
+      },
       get children() { return children; },
       insertBefore(node, reference) {
         node.remove();
@@ -117,7 +124,8 @@ function renderHarness(source) {
   class CountingURL extends URL { constructor(...args) { counts.urls++; super(...args); } }
   const document = {
     documentElement: { dataset: { theme: 'aero' } },
-    createElement() {
+    createElement(name) {
+      if (name === 'option') return { dataset: {} };
       return {
         set innerHTML(html) { this.firstElementChild = { html, remove() {} }; }
       };
@@ -132,7 +140,19 @@ function renderHarness(source) {
     section(source, 'function render()', '\nlet captchaChallenge'), context);
   return {
     context, nodes, counts,
-    snapshot() { return ids.map(id => [id, id === 'grid' && !exactMarkup ? cardSemantics(nodes[id].innerHTML) : nodes[id].innerHTML, nodes[id].textContent, nodes[id].value]); },
+    snapshot() {
+      return ids.map(id => {
+        let html = nodes[id].innerHTML;
+        if (id === 'grid' && !exactMarkup) html = cardSemantics(html);
+        // Older versions used a fixed plural for the completed total. Correct
+        // only that known baseline string for the counts in these fixtures.
+        if (id === 'statDone' && !source.includes('function polishGameUnit(')) {
+          if (html === '1 <small>gier</small>') html = '1 <small>gra</small>';
+          if (html === '3 <small>gier</small>') html = '3 <small>gry</small>';
+        }
+        return [id, html, nodes[id].textContent, nodes[id].value];
+      });
+    },
     render(filters = {}) {
       Object.entries(filters).forEach(([id, value]) => { nodes[id].value = value; });
       context.render();
@@ -182,7 +202,7 @@ for (const key of ['metadataWrites','urls']) {
   assert(newRender.counts[key] <= oldRender.counts[key],key+' must not regress');
   if (!cachedBaseline) assert(newRender.counts[key] < oldRender.counts[key],key+' must retain the optimization');
 }
-console.log(`PASS: identical card semantics and other DOM output for ${renderCases} filter/sort cases plus collection replacement; escaped hostile content stays inert`);
+console.log(`PASS: matching card semantics, counts and filters for ${renderCases} filter/sort cases plus collection replacement; escaped hostile content stays inert`);
 console.log('Render operations (baseline -> current):', JSON.stringify({
   metadataHTMLWrites:[oldRender.counts.metadataWrites,newRender.counts.metadataWrites],
   urlParses:[oldRender.counts.urls,newRender.counts.urls]

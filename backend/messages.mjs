@@ -177,6 +177,10 @@ export const messages = {
     "pl": "Nieprawidłowa konfiguracja konta aplikacji.",
     "en": "Invalid application account configuration."
   },
+  "invalid_cover_file": {
+    "pl": "Plik okładki jest uszkodzony lub nieobsługiwany.",
+    "en": "The cover file is damaged or unsupported."
+  },
   "invalid_cover_list": {
     "pl": "Nieprawidłowa lista okładek.",
     "en": "Invalid list of covers."
@@ -246,8 +250,8 @@ export const messages = {
     "en": "The collection is too large for this version of the app to load. Refresh the page."
   },
   "collection_import_too_large": {
-    "pl": "Kopia przekracza limit 10 000 wpisów lub 32 MiB zapisanych danych.",
-    "en": "The backup exceeds the limit of 10,000 entries or 32 MiB of stored data."
+    "pl": "Kopia przekracza limit 100 000 wpisów lub 40 MiB zapisanych danych.",
+    "en": "The backup exceeds the limit of 100,000 entries or 40 MiB of stored data."
   },
   "collection_invalid_page": {
     "pl": "Nieprawidłowa strona kolekcji.",

@@ -49,6 +49,13 @@ function createCollectionActions() {
     }
   }
 
+  function hiddenSelectionCount() {
+    if (!selection.size || filtered.length === games.length) return 0;
+    let count = selection.size;
+    for (const { game } of filtered) if (selection.has(game.id)) count--;
+    return count;
+  }
+
   function refreshControls() {
     toggle.setAttribute('aria-expanded', String(selecting));
     setUiText(toggle, selecting ? 'Zakończ wybór' : 'Zaznacz gry', selecting ? 'Finish selection' : 'Select games');
@@ -60,7 +67,10 @@ function createCollectionActions() {
     if (deleteButton) deleteButton.disabled = saving || !selection.size;
     $('bulkFields').disabled = saving || !selection.size;
     $('bulkConfirm').disabled = saving || !selection.size || !($('bulkStatus').value || $('bulkEdition').value);
-    setUiText($('bulkSelectionCount'), `Zaznaczono ${selection.size}`, `${selection.size} selected`);
+    const hidden = hiddenSelectionCount();
+    setUiText($('bulkSelectionCount'),
+      `Zaznaczono ${selection.size}` + (hidden ? ` (poza wynikami: ${hidden})` : ''),
+      `${selection.size} selected` + (hidden ? ` (${hidden} outside the results)` : ''));
   }
 
   function setEntries(entries) {
@@ -127,17 +137,9 @@ function createCollectionActions() {
     const edition = $('bulkEdition').value;
     if (!status && !edition) return;
 
-    const records = [];
-    for (const game of games) {
-      if (selection.get(game.id) !== game.revision || !game.revision) continue;
-      if ((status && status !== game.status) || (edition && edition !== game.edition)) {
-        records.push([game.id, game.revision]);
-      }
-    }
-    if (!records.length) {
-      bulkMessage('Wybrane wpisy mają już te wartości.', 'The selected entries already have these values.');
-      return;
-    }
+    // Validate every revision, including entries that only appear unchanged
+    // in this tab. The server skips redundant writes within the same batch.
+    const records = [...selection];
 
     await applyBulkChange({
       action: 'collection-bulk-edit',
@@ -153,9 +155,17 @@ function createCollectionActions() {
     if (!selecting || saving || !selection.size || !privateViewUsable()) return;
     // Confirmation covers exactly these IDs and revisions. The collection
     // or the active session can change while the dialog is open.
+    flushPendingSearch();
     const generation = sessionGeneration;
     const records = [...selection];
-    if (!await confirmGameDeletion(null, { count: records.length, focusTarget: deleteButton })) return;
+    const titles = [];
+    for (const game of games) {
+      if (selection.has(game.id)) titles.push(game.title);
+      if (titles.length === 3) break;
+    }
+    if (!await confirmGameDeletion(null, {
+      count: records.length, hidden: hiddenSelectionCount(), titles, focusTarget: deleteButton,
+    })) return;
     if (generation !== sessionGeneration || !selecting || saving || !privateViewUsable()) return;
     if (selection.size !== records.length || records.some(([id, revision]) => selection.get(id) !== revision)) {
       bulkMessage('Zaznaczenie się zmieniło. Sprawdź wybór i potwierdź ponownie.',
@@ -173,8 +183,13 @@ function createCollectionActions() {
     refreshControls();
     refreshCards();
     try {
-      await apiRequest('POST', change, generation);
+      const reply = await apiRequest('POST', change, generation);
       ensureCurrentSession(generation);
+      if (change.action === 'collection-bulk-edit'
+          && reply.updatedGames.every(game => selection.get(game.id) === game.revision)) {
+        bulkMessage('Wybrane wpisy mają już te wartości.', 'The selected entries already have these values.');
+        return;
+      }
       selection.clear();
       selecting = false;
       form.reset();
@@ -197,11 +212,13 @@ function createCollectionActions() {
   }
 
   function clearUndo() {
+    const focused = document.activeElement === $('collectionUndoButton') || undo?.inline?.contains(document.activeElement);
     clearTimeout(undoTimer);
     undo?.inline?.remove();
     undo = null;
     undoBanner.hidden = true;
     setUiText($('collectionUndoText'), '');
+    if (focused && !gameDraft && !pendingDeleteConfirmation) restoreCollectionFocus();
   }
 
   function offerUndo(result, polish, english, fromDuplicates = false) {
@@ -251,13 +268,19 @@ function createCollectionActions() {
     const inlineButton = record.inline?.querySelector('button');
     if (inlineButton) inlineButton.disabled = true;
     try {
-      await apiRequest('POST', { action: 'collection-undo', token: record.token, delta: true }, generation);
+      const result = await apiRequest('POST', { action: 'collection-undo', token: record.token, delta: true }, generation);
       ensureCurrentSession(generation);
       if (record.inline?.isConnected) duplicatesController?.close();
       if (undo === record) clearUndo();
+      if (!gameDraft && !pendingDeleteConfirmation) restoreGameFocus(result.restoredGames?.[0]?.id);
       notify('Cofnięto zmianę w kolekcji', 'Collection change undone');
     } catch (error) {
       if (ignoredSessionError(error) || generation !== sessionGeneration) return;
+      if (uncertainCollectionWrite(error) || [404, 409, 410].includes(error.status)) {
+        // A missing receipt does not imply the server failed to restore the game.
+        await apiRequest('GET', undefined, generation, { reloadCollection: true }).catch(() => {});
+        if (generation !== sessionGeneration || logoutPending) return;
+      }
       if (undo === record && [404, 409, 410].includes(error.status)) clearUndo();
       notify(...uiErrorText(error));
     } finally {
@@ -270,7 +293,10 @@ function createCollectionActions() {
   }
 
   toggle.addEventListener('click', enterOrLeave);
-  $('bulkSelectFiltered').addEventListener('click', () => selectGames(filtered.map(({ game }) => game)));
+  $('bulkSelectFiltered').addEventListener('click', () => {
+    flushPendingSearch();
+    selectGames(filtered.map(({ game }) => game));
+  });
   $('bulkSelectAll').addEventListener('click', () => selectGames(games));
   $('bulkClear').addEventListener('click', () => { selection.clear(); selectionChanged(); });
   deleteButton?.addEventListener('click', deleteBulk);

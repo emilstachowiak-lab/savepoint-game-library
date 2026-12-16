@@ -321,6 +321,7 @@
     let disposed = false;
     let opened = false;
     let available = false;
+    let reviewChanged = false;
     // A session change invalidates the dialog. Within one session, replacing
     // the photo or closing the dialog invalidates the current operation.
     let generation;
@@ -424,9 +425,30 @@
       }
     }
 
+    function mayDiscardReview() {
+      return !rows.length || (!reviewChanged && !pendingSave) || confirm(text(
+        'Odrzucić niezapisane zmiany w rozpoznanych grach?',
+        'Discard your unsaved changes to the identified games?'));
+    }
+
+    // Lock the view during a passive session check. Never keep a live camera
+    // running in the background. Only logout destroys the locked review.
+    function suspend() {
+      if (!opened) return;
+      backdrop.hidden = true;
+      if (cameraStream || phase === 'camera-opening') {
+        stopCamera();
+        phase = rows.length ? 'review' : photo ? 'ready' : 'idle';
+        status('Aparat zatrzymano.', 'Camera stopped.');
+        updateSummary();
+      }
+    }
+
     // Closing destroys all photo and candidate nodes rather than hiding them.
     // Local bindings never enter the application's persistent language map.
-    function close(restoreFocus = true) {
+    function close(restoreFocus = true, saved = false) {
+      if (restoreFocus && !saved && (phase === 'saving' || !mayDiscardReview())) return false;
+      reviewChanged = false;
       const previousUpload = upload?.id;
       const focus = returnFocus;
       opened = false;
@@ -498,6 +520,7 @@
     }
     function changed() {
       if (!nodes || pendingSave || busy()) return;
+      reviewChanged = true;
       nodes.confirm.checked = false;
       updateSummary();
     }
@@ -783,12 +806,13 @@
         refresh();
         if (!url) return;
         const version = revision;
-        const token = operation;
         let failedLoad = false;
-        const active = () => !disposed && version === revision && current(token) && frame.isConnected
+        const active = () => !disposed && version === revision && opened && options.isCurrent(generation) && frame.isConnected
           && coverAddress(cover.value.trim()) === url;
-        function failed() {
+        function failed(error) {
           if (!active() || failedLoad) return;
+          messages.error = (error?.payload && options.errorText?.(error))
+            || ['Nie udało się wczytać okładki', 'Could not load the cover'];
           failedLoad = true;
           clearLoader();
           image.onerror = null;
@@ -827,7 +851,7 @@
               refresh();
             };
             pending.src = source;
-          } catch { failed(); }
+          } catch (error) { failed(error); }
         }
         if (waitForView) observeCoverPreview(frame, load);
         else if (immediate) load();
@@ -913,6 +937,7 @@
     }
     function clearReview() {
       if (!nodes) return;
+      reviewChanged = false;
       for (const row of rows) row.preview.destroy();
       bindings = bindings.filter(entry => !nodes.candidates.contains(entry.element));
       rows = [];
@@ -928,19 +953,23 @@
       if (!file) return;
       stopCamera();
       const token = ++operation;
-      clearReview();
-      cancelUpload(upload?.id);
-      upload = null;
-      if (photo?.bytes) photo.bytes.fill(0);
-      photo = null;
-      nodes.preview.removeAttribute('src');
-      nodes.preview.hidden = true;
       phase = 'preparing';
       status('Przygotowuję podgląd zdjęcia…', 'Preparing the photo preview…');
       updateSummary();
       try {
         const prepared = await preparePhoto(file);
         if (!current(token)) { prepared.bytes.fill(0); return; }
+        // Decode first. A corrupt file must never destroy the current draft.
+        if (!mayDiscardReview()) {
+          prepared.bytes.fill(0);
+          phase = 'review';
+          status('Zachowano poprzednie wyniki.', 'Previous results kept.');
+          return;
+        }
+        clearReview();
+        cancelUpload(upload?.id);
+        upload = null;
+        photo?.bytes.fill(0);
         photo = prepared;
         nodes.preview.src = photo.preview;
         nodes.preview.hidden = false;
@@ -949,7 +978,7 @@
         else status(...UNAVAILABLE, true);
       } catch (error) {
         if (!current(token)) return;
-        phase = 'idle';
+        phase = rows.length ? 'review' : photo ? 'ready' : 'idle';
         showError(error);
       } finally { if (current(token)) updateSummary(); }
     }
@@ -966,13 +995,6 @@
         return;
       }
       stopCamera();
-      clearReview();
-      cancelUpload(upload?.id);
-      upload = null;
-      if (photo?.bytes) photo.bytes.fill(0);
-      photo = null;
-      nodes.preview.removeAttribute('src');
-      nodes.preview.hidden = true;
       const token = ++operation;
       const cameraToken = cameraGeneration;
       phase = 'camera-opening';
@@ -1030,8 +1052,9 @@
     }
     async function analyze() {
       if (!opened || !available || busy() || !photo || pendingSave) return;
+      if (!mayDiscardReview()) return;
+      stopCamera();
       const token = ++operation;
-      clearReview();
       phase = 'uploading';
       status('Przesyłam przygotowane zdjęcie…', 'Uploading the prepared photo…');
       updateSummary();
@@ -1075,6 +1098,13 @@
             || result.candidates.some(item => !item || typeof item !== 'object')) {
           throw failure('Otrzymano niepoprawny wynik rozpoznawania.', 'The identification result was invalid.');
         }
+        if (!result.candidates.length && rows.length) {
+          phase = 'review';
+          status('Nie znaleziono nowych gier. Zachowano poprzednie wyniki.',
+            'No new games found. Previous results kept.');
+          return;
+        }
+        clearReview();
         rows = result.candidates.map(buildCandidateRow);
         for (const [index, duplicate] of duplicateFlags().entries()) {
           if (duplicate) rows[index].selected.checked = false;
@@ -1094,7 +1124,7 @@
           cancelUpload(upload?.id);
           upload = null;
         }
-        phase = 'ready';
+        phase = rows.length ? 'review' : 'ready';
         if (canResume && recognizing && !error?.status) {
           status('Przerwano rozpoznawanie. Wybierz „Rozpoznaj gry”, aby ponowić próbę z tym samym zdjęciem.',
             'Identification was interrupted. Select “Identify games” to retry with the same photo.', true);
@@ -1161,7 +1191,7 @@
           throw failure('Nie udało się potwierdzić zapisu gier. Możesz bezpiecznie ponowić zapis.', 'The game save could not be confirmed. You can safely retry it.');
         }
         options.onSaved(result, pendingSave.length);
-        close();
+        close(true, true);
       } catch (error) {
         if (!current(token)) return;
         // These statuses reject this attempt. Transport failures may have
@@ -1246,7 +1276,7 @@
       updateSummary();
     }
     function keydown(event) {
-      if (!opened || !nodes) return;
+      if (!opened || !nodes || backdrop.hidden) return;
       if (event.key === 'Escape') { event.preventDefault(); if (phase !== 'saving') close(); return; }
       if (event.key !== 'Tab') return;
       const fields = [...nodes.dialog.querySelectorAll('button, input, select, textarea, a[href]')]
@@ -1264,7 +1294,8 @@
     document.addEventListener('keydown', keydown);
     backdrop.hidden = true;
     return {
-      open, close, refreshLanguage,
+      open, close, refreshLanguage, suspend,
+      resume() { if (opened) backdrop.hidden = false; },
       clearPrivateData() { close(false); },
       destroy() {
         if (disposed) return;

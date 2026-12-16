@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { admit } from '../backend/gemini.mjs';
 import { aiAction } from '../backend/ai.mjs';
 import { applyDuplicate, dismissDuplicate, scanDuplicates } from '../backend/ai-duplicates.mjs';
 import { undoMutation } from '../backend/collection-undo.mjs';
@@ -19,6 +20,15 @@ const ref = game => [game.id, game.revision];
 const game = (id, title) => ({ id, title, revision: 'a'.repeat(64) });
 
 try {
+  {
+    const {db, sqlite} = d1Fixture();
+    const limited = { ...env, AI_HOURLY_LIMIT: 1 };
+    await admit(db, limited, 'cover');
+    await assert.rejects(admit(db, limited, 'manual-cover'), { status: 429, id: 'ai_cover_search_rate_limited' });
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM rate_limits WHERE bucket = 'ai:manual-cover'").get().n, 0);
+    sqlite.close();
+    console.log('PASS: a full shared cover quota does not charge a manual search');
+  }
   {
     const candidates = [game('quake', 'Quake'), game('typo', 'Quxke'),
       game('original', 'Resident Evil 2'), game('regional', 'Biohazard II'), game('other', 'Biohazard 3')];
@@ -238,6 +248,15 @@ try {
     };
     const scanPair = (model = env, games = [other, preferred]) => scanDuplicates(db, model, session, { pairs: [games.map(ref)] });
     const [review] = (await scanPair()).pairs;
+    const clock = Date.now;
+    try {
+      Date.now = () => clock() + 901000;
+      await assert.rejects(dismissDuplicate(db, session, {ticket:review.ticket}), {status:409, extra:{expired:true}});
+      const renewed = await scanDuplicates(db, env, session, {renew:review.ticket});
+      assert(renewed.expiresAt > review.expiresAt);
+      assert.equal(modelCalls, 1);
+      await assert.rejects(scanDuplicates(db, env, {token:'different'}, {renew:review.ticket}), {status:422});
+    } finally { Date.now = clock; }
     const apply = body => applyDuplicate(db, session, {
       mode: 'merge', keepId: preferred.id, confirmed: true, delta: true, ticket: review.ticket, ...body,
     });
@@ -248,6 +267,7 @@ try {
     assert.deepEqual(await dismissDuplicate(db, session, { ticket: review.ticket }), { dismissed: true });
     assert.deepEqual(await dismissDuplicate(db, session, { ticket: review.ticket }), { dismissed: true });
     assert.equal(sqlite.prepare('SELECT count(*) AS count FROM games').get().count, 2);
+    await assert.rejects(scanDuplicates(db, env, session, {renew:review.ticket}), {status:409});
     assert.deepEqual((await scanPair({}, [preferred, other])).pairs, [], 'Dismissed pairs skip the model in either order');
     await assert.rejects(apply({}), { status: 409, id: 'ai_duplicates_stale' });
     assert.equal(modelCalls, 1);

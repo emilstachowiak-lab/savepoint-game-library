@@ -17,8 +17,13 @@ export async function admit(db, env, budget) {
   const hour = time - time % 3600;
   const preset = Number(env.AI_HOURLY_LIMIT ?? 20);
   const limit = Number.isInteger(preset) ? Math.max(1, Math.min(100, preset)) : 20;
+  // A manual lookup also needs the shared artwork scorer. If that pool
+  // is exhausted, reject both steps without charging the manual counter.
+  const available = budget === 'manual-cover'
+    ? "WHERE NOT EXISTS (SELECT 1 FROM rate_limits WHERE bucket = 'ai:cover' AND started_at = ?2 AND attempts >= ?3)"
+    : 'WHERE true';
   const result = await sql(db, `INSERT INTO rate_limits(bucket, started_at, attempts, blocked_until)
-      VALUES (?, ?2, 1, 0)
+      SELECT ?1, ?2, 1, 0 ${available}
       ON CONFLICT(bucket) DO UPDATE SET started_at = ?2,
         attempts = CASE WHEN started_at < ?2 THEN 1 ELSE attempts + 1 END
       WHERE started_at < ?2 OR (started_at = ?2 AND attempts < ?3) RETURNING attempts`,

@@ -13,6 +13,14 @@
   overflow-wrap: anywhere;
 }
 
+.duplicates-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.duplicates-mode input { flex: none; width: auto; margin-block-start: 3px; }
+
 .duplicates-body p {
   margin: 0 0 12px;
 }

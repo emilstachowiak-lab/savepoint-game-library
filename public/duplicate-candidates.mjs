@@ -228,7 +228,7 @@ function firstIndexAtLeast(values, minimum) {
   return start;
 }
 
-export function createCandidateScan(games, maxPairs = MAX_PAIRS_PER_PAGE) {
+export function createCandidateScan(games, maxPairs = MAX_PAIRS_PER_PAGE, { groupExact = false } = {}) {
   const all = games.map(profile);
   const byExactKey = all.filter(item => item.exact)
     .sort((a, b) => compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
@@ -276,6 +276,9 @@ export function createCandidateScan(games, maxPairs = MAX_PAIRS_PER_PAGE) {
       // groups into an intermediate array of all possible pairs.
       for (let left = startLeft; left < byExactKey.length; left++, startRight = 0) {
         const first = byExactKey[left];
+        // In grouped mode the first entry represents its group. Comparing
+        // each member to that entry needs n - 1 pairs instead of n(n - 1)/2.
+        if (groupExact && left && byExactKey[left - 1].exact === first.exact) continue;
         for (let right = Math.max(left + 1, startRight); byExactKey[right]?.exact === first.exact; right++) {
           if (pairs.length === pairLimit) return { pairs, next: [EXACT, left, right] };
           pairs.push([first.game, byExactKey[right].game]);
@@ -328,7 +331,7 @@ if (typeof WorkerGlobalScope === 'function' && globalThis instanceof WorkerGloba
   let scan;
   globalThis.onmessage = ({ data }) => {
     if (data.games) {
-      scan = createCandidateScan(data.games);
+      scan = createCandidateScan(data.games, MAX_PAIRS_PER_PAGE, { groupExact: data.groupExact === true });
       return;
     }
     globalThis.postMessage(nextCandidatePage(scan, data.position));

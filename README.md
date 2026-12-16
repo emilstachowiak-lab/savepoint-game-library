@@ -1,8 +1,26 @@
 # Savepoint 2.0
 
-Savepoint is a single-account game library with Polish and English interfaces, 22 themes, and optional animated backgrounds. Track platforms, editions, play status, and covers. Browse, filter, and sort the library or import and export it as JSON. Optional Gemini features identify games from photos, suggest covers, and flag duplicate entries for review.
+Savepoint is a single-account game library with Polish and English interfaces, 24 themes, and optional animated backgrounds. Track platforms, editions, play status, and covers. Browse, filter, and sort the library or import and export it as JSON. Optional Gemini features identify games from photos, suggest covers, and flag duplicate entries for review.
 
 Cloudflare Pages serves the frontend from `public/`. Pages Functions run the API on Cloudflare Workers. D1 stores games and sessions, R2 stores private cover copies, and Turnstile protects sign-in. The frontend requires no build step.
+
+## Back up and restore your collection
+
+Choose **Export data** in the application menu. Savepoint reads the latest collection from the server and checks its version. If another tab changes the collection during the download, retry the export. Keep the downloaded JSON file private.
+
+- **Include private covers and duplicate decisions** is on by default. When either is present, the file includes a version 2 snapshot and each distinct private image once. Covers without a stored copy retain their source link. Savepoint reports how many links have no private file.
+- Turn the option off for a smaller JSON array of games and cover links. Savepoint also uses this format when the collection has no private copies or decisions. It still accepts older JSON arrays.
+- A backup can hold up to 100,000 games and duplicate decisions combined. Game data and metadata are limited to 40 MiB, with a separate 40 MiB limit on normalized rows. Private images can add up to 512 MiB before base64 encoding, with a 5 MiB limit per image. Keep the downloaded file in its original form so that byte offsets and checksums remain valid.
+
+Choose **Import data** and review the counts before confirming. Import replaces the current collection and its duplicate decisions. Export a fresh backup first if you want to keep them. Importing a games-only array clears the previous duplicate decisions.
+
+Savepoint checks the file and any included checksums before asking for confirmation. Games and decisions are then saved together in one D1 transaction. A change in another tab after the version check cancels the replacement. Private covers are restored separately to R2 after the collection reloads. Existing valid copies are reused. If storage is full or a transfer fails, keep the backup file. Check the current collection for later edits before repeating an import.
+
+## Review and edit games
+
+**Select matching games** adds the latest search results to your selection. **Select all games** includes the entire collection. A later filter can hide selected games. Check the hidden count and title preview in the confirmation dialog before deleting. Bulk deletion cannot be undone.
+
+Duplicate review initially compares one representative of an identical title and platform group with its other members. Select **Compare every copy with every other copy** for an exhaustive comparison of identical entries. Review one page at a time. Skipping suggestions leaves them undecided.
 
 ## Deploy to Cloudflare Pages
 
