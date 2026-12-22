@@ -46,6 +46,18 @@ async function main(){
   nodes.search.focus();test.fire(nodes.appMenuContainer,'focusout',{relatedTarget:nodes.search});assertClosed(test);assert.equal(test.document.activeElement,nodes.search,'Tab out must not pull focus back');
   open(test);test.events.click({target:nodes.importBtn});assert.equal(nodes.appMenu.hidden,false);
   test.events.click({target:nodes.hero ?? nodes.search});assertClosed(test);
+  const backupLabel=nodes.includeBackupExtras.closest('label.backup-option');
+  const backupCopy=backupLabel?.querySelector('.app-menu-copy');
+  assert(backupLabel && backupCopy && nodes.appMenu.contains(backupLabel),'Backup option label must wrap its checkbox inside the menu');
+  assert.equal(backupLabel.getAttribute('for'),nodes.includeBackupExtras.id);
+  open(test);nodes.appMenuToggle.focus();
+  test.events.pointerdown({target:backupCopy});test.events.mousedown({target:backupCopy});
+  test.fire(nodes.appMenuToggle,'focusout',{relatedTarget:null});
+  assert.equal(nodes.appMenu.hidden,false,'Pressing anywhere on the backup label must not close the menu before click');
+  test.events.pointerup({type:'pointerup',pointerType:'mouse',target:backupCopy});test.events.mouseup({target:backupCopy});
+  click(test,backupCopy);assert.equal(nodes.appMenu.hidden,false,'Clicking the backup label must keep the menu open');
+  test.events.pointerdown({target:nodes.hero ?? nodes.search});test.events.mousedown({target:nodes.hero ?? nodes.search});
+  test.fire(nodes.appMenuToggle,'focusout',{relatedTarget:null});assertClosed(test);
   assert.equal(test.requests.length,0);
   console.log('PASS: arrow/Home/End/Escape, native Tab, focus exit and outside click preserve intended focus');
  }

@@ -1489,13 +1489,33 @@ function initializeAppMenu() {
   menu.addEventListener('click', event => {
     if (event.target?.closest?.('button.app-menu-item')) closeAppMenu(true);
   }, true);
+  // Clicking labels or other non-focusable areas inside the menu blurs the
+  // currently focused control before click can activate the target input.
+  let pointerInside = false;
+  const trackPointer = event => {
+    const node = event?.target?.nodeType === 1 ? event.target : event?.target?.parentElement;
+    pointerInside = Boolean(node && container.contains(node));
+  };
+  const clearPointer = event => {
+    if (event?.type === 'pointerup' && event.pointerType === 'touch') return;
+    pointerInside = false;
+  };
+  document.addEventListener('pointerdown', trackPointer, true);
+  document.addEventListener('mousedown', trackPointer, true);
+  document.addEventListener('touchstart', trackPointer, true);
+  document.addEventListener('pointerup', clearPointer, true);
+  document.addEventListener('mouseup', clearPointer, true);
+  document.addEventListener('pointercancel', clearPointer, true);
+  addEventListener('blur', clearPointer);
   container.addEventListener('focusout', event => {
-    // Native color/select popups can transfer focus outside the DOM temporarily.
-    // An actual outside click or Tab to another element still closes the menu.
-    if (!event.relatedTarget && event.target?.matches?.('input, select, textarea')) return;
+    // Native color/select popups and pointer presses inside the menu can blur
+    // the active element temporarily with no relatedTarget. An outside click or
+    // Tab to another element still closes the menu.
+    if (!event.relatedTarget && (pointerInside || event.target?.matches?.('input, select, textarea'))) return;
     if (!container.contains(event.relatedTarget)) closeAppMenu();
   });
   document.addEventListener('click', event => {
+    pointerInside = false;
     if (!container.contains(event.target)) closeAppMenu();
   });
 }

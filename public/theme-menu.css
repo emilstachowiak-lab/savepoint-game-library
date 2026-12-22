@@ -266,6 +266,7 @@ html[data-theme="liquidglass"] #appMenu {
 
 @media (pointer: coarse) {
   #appMenu .theme-menu-summary,
+  #appMenu .backup-option,
   #appMenu .appearance-picker select,
   #appMenu .background-motion-control,
   #appMenu #backgroundColorControl {
