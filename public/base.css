@@ -694,9 +694,11 @@ html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
   cursor: pointer;
 }
 
-.app-menu-item.backup-option { min-height: 36px; cursor: pointer; }
-.backup-option input { margin: 0; width: 16px; height: 16px; }
-.app-menu-item:disabled { cursor: wait; opacity: .65; }
+.app-menu-item.backup-option { min-height: 36px; cursor: pointer; user-select: none; touch-action: manipulation; }
+.app-menu-item.backup-option .app-menu-copy { flex: 1; }
+.backup-option input { margin: 0; width: 16px; height: 16px; cursor: pointer; }
+.app-menu-item:disabled, .app-menu-item.backup-option:has(input:disabled) { cursor: wait; opacity: .65; }
+.backup-option input:disabled { cursor: wait; }
 
 #themeLoadWarning, #coverQuotaWarning, #collectionTransferStatus {
   margin-block: 10px;
