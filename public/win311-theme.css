@@ -1,0 +1,669 @@
+/* Authentic Windows for Workgroups 3.11 (1993) 16-color VGA theme.
+   Every selector is strictly scoped to html[data-theme="win311"] so no
+   existing theme (including Classic, Classic 2 and Classic 3) is modified.
+   Shared additional-family layout comes from theme-skins.css. */
+
+html[data-theme="win311"] {
+  --skin-font: "MS Sans Serif", "Microsoft Sans Serif", Tahoma, Arial, Helvetica, sans-serif;
+  --skin-surface: #c0c0c0;
+  --skin-panel: #ffffff;
+  --skin-field: #ffffff;
+  --skin-ink: #000000;
+  --skin-muted: #262626;
+  --skin-title: #000080;
+  --skin-line: #000000;
+  --skin-chrome: #000080;
+  --skin-chrome-ink: #ffffff;
+  --skin-toolbar: #ffffff;
+  --skin-toolbar-ink: #000000;
+  --skin-button: #c0c0c0;
+  --skin-button-ink: #000000;
+  --skin-button-border: #000000;
+  --skin-primary: #c0c0c0;
+  --skin-primary-ink: #000000;
+  --skin-primary-border: #000000;
+  --skin-inner: #c0c0c0;
+  --skin-selected: #000080;
+  --skin-hover: #d8d8d8;
+  --skin-radius: 0px;
+  --skin-control-radius: 0px;
+  --skin-card-radius: 0px;
+  --skin-window-shadow: 0 0 0 3px var(--w311-border), 0 0 0 4px #000000;
+  --skin-control-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #808080;
+  --skin-card-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+  --lime: #000080;
+  --orange: #800000;
+  --w311-desktop: #008080;
+  --w311-workspace: #c0c0c0;
+  --w311-window: #ffffff;
+  --w311-face: #c0c0c0;
+  --w311-light: #ffffff;
+  --w311-shadow: #808080;
+  --w311-border: #c0c0c0;
+  --w311-active-cap: #000080;
+  --w311-active-cap-text: #ffffff;
+  --w311-menu-bg: #ffffff;
+  --w311-menu-text: #000000;
+  --w311-hilite: #000080;
+  --w311-hilite-text: #ffffff;
+  --w311-card-cap: #000080;
+  --w311-card-cap-text: #ffffff;
+  --w311-accent: #000080;
+  --w311-wall-a: #008080;
+  --w311-wall-b: #005e5e;
+  --bulk-delete-fill: #c00000;
+  --bulk-delete-border: #000000;
+  --bulk-delete-ink: #ffffff;
+  color-scheme: light;
+}
+
+/* Control Panel color scheme overrides (Windows Default, Azure, Ocean, Hot Dog Stand) */
+html[data-theme="win311"][data-win311-scheme="azure"] {
+  --w311-desktop: #000080;
+  --w311-border: #008080;
+  --w311-hilite: #008080;
+  --w311-card-cap: #008080;
+  --w311-wall-a: #000080;
+  --w311-wall-b: #000048;
+  --skin-selected: #008080;
+}
+
+html[data-theme="win311"][data-win311-scheme="ocean"] {
+  --w311-desktop: #008080;
+  --w311-workspace: #80c0c0;
+  --w311-border: #008080;
+  --w311-active-cap: #008080;
+  --w311-hilite: #008080;
+  --w311-card-cap: #008080;
+  --w311-accent: #008080;
+  --w311-wall-a: #008080;
+  --w311-wall-b: #004f58;
+  --skin-chrome: #008080;
+  --skin-title: #008080;
+  --skin-selected: #008080;
+  --lime: #008080;
+}
+
+html[data-theme="win311"][data-win311-scheme="hotdog"] {
+  --w311-desktop: #ffff00;
+  --w311-workspace: #ff0000;
+  --w311-window: #ffff00;
+  --w311-border: #ff0000;
+  --w311-active-cap: #ff0000;
+  --w311-menu-bg: #ffff00;
+  --w311-hilite: #000000;
+  --w311-card-cap: #ff0000;
+  --w311-accent: #800000;
+  --w311-wall-a: #ffff00;
+  --w311-wall-b: #ff0000;
+  --skin-surface: #ffff00;
+  --skin-panel: #ffff00;
+  --skin-toolbar: #ffff00;
+  --skin-chrome: #ff0000;
+  --skin-title: #800000;
+  --skin-selected: #000000;
+  --lime: #000000;
+}
+
+/* Classic Windows 3.11 Desktop Wallpapers (Argyle, Tartan, Solid Teal, 50% Gray VGA) */
+html[data-theme="win311"] body {
+  background-color: var(--w311-desktop);
+  background-image:
+    repeating-linear-gradient(45deg, transparent 0 11px, #00000038 11px 12px, transparent 12px 23px),
+    repeating-linear-gradient(-45deg, transparent 0 11px, #ffffff29 11px 12px, transparent 12px 23px),
+    repeating-conic-gradient(var(--w311-wall-a) 0% 25%, var(--w311-wall-b) 0% 50%);
+  background-size: 32px 32px, 32px 32px, 32px 32px;
+  background-attachment: fixed;
+  font-family: var(--skin-font);
+  color: #000000;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="tartan"] body {
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 14px, #00000047 14px 18px, transparent 18px 20px, #ffffff33 20px 21px, transparent 21px 32px),
+    repeating-linear-gradient(90deg, transparent 0 14px, #00000047 14px 18px, transparent 18px 20px, #ffffff33 20px 21px, transparent 21px 32px);
+  background-size: 32px 32px;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="solid"] body {
+  background-image: none;
+  background-size: auto;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="checker"] body {
+  background-image: conic-gradient(var(--w311-wall-b) 25%, var(--w311-wall-a) 0 50%, var(--w311-wall-b) 0 75%, var(--w311-wall-a) 0);
+  background-size: 4px 4px;
+}
+
+/* Main window frame: 1px black inner + 3px border + 1px black outer (zero blur) */
+html[data-theme="win311"] :is(.app, .auth-card) {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-workspace);
+  box-shadow: 0 0 0 3px var(--w311-border), 0 0 0 4px #000000;
+}
+
+/* Authentic Windows 3.11 Title Bar: solid navy/accent, centered bold white text,
+   left System Menu Box (— with 1px black shadow), right ▼ and ▲ ONLY (NO X!) */
+html[data-theme="win311"] .skin-window-caption {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 46px;
+  align-items: stretch;
+  gap: 0;
+  min-height: 24px;
+  height: 24px;
+  padding: 0;
+  border-bottom: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-active-cap);
+  box-shadow: none;
+  color: var(--w311-active-cap-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .skin-caption-controls {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 23px;
+  border-right: 1px solid #000000;
+  background: var(--w311-face);
+  gap: 0;
+}
+
+html[data-theme="win311"] .skin-caption-controls > span:nth-child(1) {
+  display: block;
+  width: 14px;
+  height: 4px;
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: #ffffff;
+  box-shadow: 1px 1px 0 #000000;
+}
+
+html[data-theme="win311"] .skin-caption-controls > span:nth-child(n+2) {
+  display: none;
+}
+
+html[data-theme="win311"] .skin-caption-title {
+  align-self: center;
+  justify-self: center;
+  padding: 0 8px;
+  color: var(--w311-active-cap-text);
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  text-shadow: none;
+}
+
+html[data-theme="win311"] .skin-caption-end {
+  display: flex;
+  align-items: stretch;
+  justify-self: end;
+  gap: 0;
+}
+
+html[data-theme="win311"] .skin-caption-end > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border: 0;
+  border-left: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080, inset -2px -2px 0 #808080;
+}
+
+/* Minimize triangle ▼ */
+html[data-theme="win311"] .skin-caption-end > span:nth-child(1)::before {
+  content: "";
+  display: block;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 5px solid #000000;
+}
+
+/* Maximize triangle ▲ (no X button in Windows 3.11) */
+html[data-theme="win311"] .skin-caption-end > span:nth-child(2)::before {
+  content: "";
+  display: block;
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 5px solid #000000;
+}
+
+/* White menu-strip topbar with crisp 1px black divider */
+html[data-theme="win311"] .topbar {
+  border-bottom: 1px solid #000000;
+  background: var(--w311-menu-bg);
+  color: var(--w311-menu-text);
+  box-shadow: none;
+}
+
+html[data-theme="win311"] .brand {
+  color: #000000;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-shadow: none;
+}
+
+html[data-theme="win311"] .brand em {
+  color: var(--skin-muted);
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .local-badge {
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  border-radius: 0;
+  background: var(--w311-face);
+  color: #000000;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+html[data-theme="win311"] .local-badge .dot {
+  background: #008000;
+  border: 1px solid #000000;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-theme="win311"] #connectionStatus[style*="border-color"] {
+  border-color: #800000 !important;
+  color: #800000 !important;
+}
+
+/* Authentic Windows 3.11 3D Push Buttons */
+html[data-theme="win311"] :is(.primary, .secondary, .danger, .app-menu-toggle, .icon-btn, .close, .platform-tab) {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  color: #000000;
+  font-weight: 700;
+  box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #808080;
+  text-shadow: none;
+}
+
+html[data-theme="win311"] :is(.primary, .secondary, .danger, .app-menu-toggle, .icon-btn, .close, .platform-tab):hover:not(:disabled) {
+  background: #d4d4d4;
+  color: #000000;
+}
+
+html[data-theme="win311"] :is(.primary, .secondary, .danger, .app-menu-toggle, .icon-btn, .close, .platform-tab):active:not(:disabled) {
+  box-shadow: inset 2px 2px 0 #808080, inset -1px -1px 0 #ffffff;
+}
+
+/* Iconic Windows 3.11 Default Button: double 2px solid black border */
+html[data-theme="win311"] .primary {
+  border: 2px solid #000000;
+  background: var(--w311-face);
+  color: #000000;
+}
+
+html[data-theme="win311"] .danger {
+  color: #800000;
+}
+
+html[data-theme="win311"] :is(button, input, select, a):focus-visible {
+  outline: 1px dotted #000000;
+  outline-offset: -4px;
+}
+
+/* Hero area */
+html[data-theme="win311"] .hero {
+  padding-top: 18px;
+}
+
+html[data-theme="win311"] .hero .eyebrow {
+  color: var(--w311-accent);
+  font-weight: 700;
+  letter-spacing: 0.6px;
+}
+
+html[data-theme="win311"] .hero h1 {
+  color: #000000;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+html[data-theme="win311"] .hero-heading-accent {
+  color: var(--w311-accent);
+}
+
+/* Sunken 3D CTL3D.DLL Stats Wells */
+html[data-theme="win311"] .stats {
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+html[data-theme="win311"] .stat {
+  border: 1px solid;
+  border-color: #808080 #ffffff #ffffff #808080;
+  background: var(--w311-face);
+  padding: 7px 12px;
+}
+
+html[data-theme="win311"] .stat + .stat {
+  border-left-color: #808080;
+}
+
+html[data-theme="win311"] .stat-label {
+  color: #000000;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .stat-value {
+  color: var(--w311-accent);
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .stat-value small {
+  color: #000000;
+  font-weight: 700;
+}
+
+/* Filter Toolbar & Classic Square 1px-Black Inputs */
+html[data-theme="win311"] .toolbar {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+html[data-theme="win311"] .filter-label {
+  color: #000000;
+  font-weight: 700;
+}
+
+html[data-theme="win311"] :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input, .auth-language select, [data-ui-theme], .appearance-picker select) {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: #ffffff;
+  color: #000000;
+  box-shadow: none;
+  color-scheme: light;
+}
+
+html[data-theme="win311"] :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input):focus {
+  border-color: #000000;
+  box-shadow: inset 0 0 0 1px var(--w311-hilite);
+}
+
+/* Real Savepoint Game Cards styled as Windows 3.11 MDI Child Boxes */
+html[data-theme="win311"] .game-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #000000;
+  background: var(--w311-window);
+}
+
+html[data-theme="win311"] .game-card {
+  display: grid;
+  grid-template-columns: 102px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 0;
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-window);
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+html[data-theme="win311"] .game-card:hover,
+html[data-theme="win311"] .game-card:focus-within {
+  border-color: #000000;
+  box-shadow: 0 0 0 1px var(--w311-hilite);
+}
+
+/* Solid Win 3.11 navy/accent titlebar across top of each game card with mini (—) box */
+html[data-theme="win311"] .game-card .game-title {
+  position: relative;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  padding: 5px 10px 5px 28px;
+  border-bottom: 1px solid #000000;
+  background: var(--w311-card-cap);
+  color: var(--w311-card-cap-text);
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: none;
+}
+
+html[data-theme="win311"] .game-grid.bulk-selecting .game-card .game-title {
+  padding-right: 44px;
+}
+
+html[data-theme="win311"] .game-card .game-title::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 20px;
+  border-right: 1px solid #000000;
+  background:
+    linear-gradient(#ffffff, #ffffff) center / 10px 2px no-repeat,
+    linear-gradient(#000000, #000000) center / 12px 4px no-repeat,
+    var(--w311-face);
+  pointer-events: none;
+}
+
+html[data-theme="win311"] .game-card > .cover {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: stretch;
+  height: auto;
+  min-height: 146px;
+  margin: 8px 0 8px 8px;
+  padding: 4px;
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  box-shadow: inset 1px 1px 0 #808080, inset -1px -1px 0 #ffffff;
+}
+
+html[data-theme="win311"] .game-card > .cover .cover-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #000000;
+}
+
+html[data-theme="win311"] .game-card .card-body {
+  grid-column: 2;
+  grid-row: 2;
+  padding: 8px 10px 10px;
+  background: var(--w311-window);
+  color: #000000;
+}
+
+/* Crisp 16-color VGA Platform Chips and Status Badges */
+html[data-theme="win311"] :is(.platform-chip, .selected-platform-chip) {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  color: #000000;
+  font-weight: 700;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+html[data-theme="win311"] .status {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: #000080;
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+html[data-theme="win311"] .status.ograna {
+  border-color: #000000;
+  background: #008000;
+  color: #ffffff;
+}
+
+html[data-theme="win311"] .status.w-trakcie {
+  border-color: #000000;
+  background: #ffff00;
+  color: #000000;
+}
+
+/* App Menu, Dialogs, Auth Card, Empty State, Toast, Footer */
+html[data-theme="win311"] .app-menu {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-menu-bg);
+  color: var(--w311-menu-text);
+  box-shadow: 2px 2px 0 #000000;
+}
+
+html[data-theme="win311"] .app-menu-title {
+  border-bottom: 1px solid #000000;
+  background: var(--w311-active-cap);
+  color: var(--w311-active-cap-text);
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .app-menu-item {
+  border-radius: 0;
+  color: var(--w311-menu-text);
+}
+
+html[data-theme="win311"] .app-menu-item:hover,
+html[data-theme="win311"] .app-menu-item:focus-visible {
+  background: var(--w311-hilite);
+  color: var(--w311-hilite-text);
+}
+
+html[data-theme="win311"] .app-menu-item:hover small,
+html[data-theme="win311"] .app-menu-item:focus-visible small,
+html[data-theme="win311"] .app-menu-item:hover .app-menu-icon,
+html[data-theme="win311"] .app-menu-item:focus-visible .app-menu-icon {
+  color: var(--w311-hilite-text);
+}
+
+html[data-theme="win311"] #appMenu .theme-menu-settings {
+  background: var(--w311-face);
+  border-top: 1px solid #000000;
+  color: #000000;
+}
+
+html[data-theme="win311"] .auth-brand {
+  border-color: #000000;
+  background: var(--w311-active-cap);
+}
+
+html[data-theme="win311"] :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline, .auth-brand-eyebrow, .auth-brand-description) {
+  color: var(--w311-active-cap-text);
+  text-shadow: none;
+}
+
+html[data-theme="win311"] .auth-body {
+  background: var(--w311-face);
+  color: #000000;
+}
+
+html[data-theme="win311"] .auth-message {
+  color: #800000;
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .captcha-status {
+  color: #005800;
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .modal {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  box-shadow: 0 0 0 3px var(--w311-active-cap), 0 0 0 4px #000000;
+  color: #000000;
+}
+
+html[data-theme="win311"] .modal-head {
+  border-bottom: 1px solid #000000;
+  background: var(--w311-active-cap);
+  color: var(--w311-active-cap-text);
+}
+
+html[data-theme="win311"] .modal h2 {
+  color: var(--w311-active-cap-text);
+  font-weight: 700;
+}
+
+html[data-theme="win311"] .modal-backdrop {
+  background: #00000040;
+}
+
+html[data-theme="win311"] :is(.empty, .toast, .bulk-editor, .manual-duplicate-warning, .collection-undo) {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: var(--w311-face);
+  color: #000000;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
+}
+
+html[data-theme="win311"] .session-warning {
+  border: 1px solid #000000;
+  border-radius: 0;
+  background: #ffff00;
+  color: #000000;
+  font-weight: 700;
+  box-shadow: none;
+}
+
+html[data-theme="win311"] .footer {
+  border-top: 1px solid #000000;
+  background: var(--w311-face);
+  color: #000000;
+  box-shadow: none;
+}
+
+html[data-theme="win311"] .count {
+  color: #000000;
+  font-weight: 700;
+}
+
+/* Responsive layout */
+@media (max-width: 940px) {
+  html[data-theme="win311"] .game-card {
+    grid-template-columns: 88px minmax(0, 1fr);
+  }
+  html[data-theme="win311"] .toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-theme="win311"] .filter-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  html[data-theme="win311"] .game-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 8px;
+  }
+}
+
+@media (max-width: 440px) {
+  html[data-theme="win311"] .toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-theme="win311"] .filter-search {
+    grid-column: auto;
+  }
+  html[data-theme="win311"] .game-card {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+}

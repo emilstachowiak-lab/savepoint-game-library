@@ -249,6 +249,7 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
     ['platinum', 'Platinum'], ['aqua', 'Aqua'], ['mountain', 'Mountain Lion'],
     ['liquidglass', 'Liquid Glass'], ['oldlinux', 'Old Linux'], ['ulinux', 'U Linux'],
     ['flinux', 'F Linux'], ['bee', 'Bee'], ['dos', 'DOS'], ['longhorn', 'Longhorn'],
+    ['win311', '3.11'],
     ['p1', 'P1'], ['p2', 'P2'], ['dream', 'Dream'], ['gc', 'GC'],
     ['play', 'Like to Play'], ['x', 'X'], ['x360', 'X360'],
     ['saturn', 'Saturn'], ['saturnjp', 'Saturn JP'], ['3d', '3D'], ['grid', 'Grid']
@@ -898,7 +899,8 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
 {
   const names = [
     ['liquidglass', 'Liquid Glass'], ['oldlinux', 'Old Linux'], ['ulinux', 'U Linux'],
-    ['flinux', 'F Linux'], ['bee', 'Bee'], ['dos', 'DOS'], ['longhorn', 'Longhorn']
+    ['flinux', 'F Linux'], ['bee', 'Bee'], ['dos', 'DOS'], ['longhorn', 'Longhorn'],
+    ['win311', '3.11']
   ];
   for (const [name, label] of names) {
     const test = appearanceHarness([
@@ -971,7 +973,7 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
     ['play', 'Like to Play'], ['x', 'X'], ['x360', 'X360'],
     ['saturn', 'Saturn'], ['saturnjp', 'Saturn JP']
   ];
-  const oldSkins = ['liquidglass', 'oldlinux', 'ulinux', 'flinux', 'bee', 'dos', 'longhorn'];
+  const oldSkins = ['liquidglass', 'oldlinux', 'ulinux', 'flinux', 'bee', 'dos', 'longhorn', 'win311'];
   const oldMac = ['platinum', 'aqua', 'mountain'];
   const previous = ['aero', 'luna', 'classic', 'classic2', 'classic3', ...oldMac, ...oldSkins];
   for (const [name, label] of names) {
@@ -1396,4 +1398,61 @@ function attachLightCycleFixture(test) {
   assert.equal(failed.saturnOrbitStage.hidden, true);
   assert(failed.motions.every(control => control.closest('.background-motion-control').hidden));
   console.log('PASS: Saturn and Saturn JP isolate styles/canvas, switch variants cleanly and preserve all existing themes');
+}
+
+// Windows 3.11 loads its own isolated stylesheet, exposes scheme and wallpaper
+// pickers only when active, and leaves every existing theme untouched.
+{
+  const SCHEME_KEY = 'savepoint-win311-scheme-v1';
+  const WALLPAPER_KEY = 'savepoint-win311-wallpaper-v1';
+  const test = appearanceHarness([[THEME_KEY, 'win311'], [SCHEME_KEY, '<bad>'], [WALLPAPER_KEY, '<bad>']]);
+  const win311Link = test.queryAll('link[data-theme-style]').find(link => link.dataset.themes === 'win311');
+  const themeSkinsLink = test.queryAll('link[data-theme-style]').find(link => link.dataset.themeStyle.startsWith('theme-skins.css'));
+  const sevenLink = test.queryAll('link[data-theme-style]').find(link => link.dataset.themeStyle.startsWith('seven-themes.css'));
+  const retroLink = test.queryAll('link[data-theme-style]').find(link => link.dataset.themes === 'classic classic2 classic3');
+  const schemeSelect = test.query('select[data-win311-scheme]');
+  const wallSelect = test.query('select[data-win311-wallpaper]');
+  assert(win311Link && themeSkinsLink && sevenLink && retroLink && schemeSelect && wallSelect);
+  assert.equal(test.earlyTheme, 'win311');
+  assert.equal(test.earlyThemeFamily, 'additional');
+  assert.equal(themeSkinsLink.href, themeSkinsLink.dataset.themeStyle);
+  assert.equal(win311Link.href, win311Link.dataset.themeStyle);
+  assert.equal(sevenLink.hasAttribute('href'), false, '3.11 must not load seven-themes.css');
+  assert.equal(retroLink.hasAttribute('href'), false, '3.11 must not load retro.css');
+  assert.equal(test.root.dataset.win311Scheme, 'default');
+  assert.equal(test.root.dataset.win311Wallpaper, 'argyle');
+  assert.equal(schemeSelect.closest('.win311-scheme-control').hidden, false);
+  assert.equal(wallSelect.closest('.win311-wallpaper-control').hidden, false);
+
+  schemeSelect.value = 'azure';
+  test.fire(schemeSelect, 'change');
+  wallSelect.value = 'tartan';
+  test.fire(wallSelect, 'change');
+  assert.equal(test.root.dataset.win311Scheme, 'azure');
+  assert.equal(test.root.dataset.win311Wallpaper, 'tartan');
+  assert.equal(test.context.localStorage.getItem(SCHEME_KEY), 'azure');
+  assert.equal(test.context.localStorage.getItem(WALLPAPER_KEY), 'tartan');
+
+  test.choose('classic');
+  assert.equal(schemeSelect.closest('.win311-scheme-control').hidden, true);
+  assert.equal(wallSelect.closest('.win311-wallpaper-control').hidden, true);
+  schemeSelect.value = 'hotdog';
+  test.fire(schemeSelect, 'change');
+  assert.equal(test.context.localStorage.getItem(SCHEME_KEY), 'azure', 'Inactive 3.11 controls must not overwrite preferences');
+
+  test.choose('win311');
+  assert.equal(schemeSelect.value, 'azure');
+  assert.equal(wallSelect.value, 'tartan');
+
+  const restored = appearanceHarness([[THEME_KEY, 'win311'], [SCHEME_KEY, 'ocean'], [WALLPAPER_KEY, 'solid']]);
+  assert.equal(restored.root.dataset.win311Scheme, 'ocean');
+  assert.equal(restored.root.dataset.win311Wallpaper, 'solid');
+
+  const blocked = appearanceHarness([], false, true);
+  blocked.choose('win311');
+  const blockedScheme = blocked.query('select[data-win311-scheme]');
+  blockedScheme.value = 'hotdog';
+  blocked.fire(blockedScheme, 'change');
+  assert.equal(blocked.root.dataset.win311Scheme, 'hotdog');
+  console.log('PASS: Windows 3.11 isolates its stylesheet, restores schemes/wallpapers and leaves existing themes untouched');
 }
