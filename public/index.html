@@ -41,8 +41,9 @@
     <link rel="stylesheet" data-theme-style="classic-background.css?v=20261122-readability-1" data-themes="classic">
     <link rel="stylesheet" data-theme-style="mac.css?v=20261223-audit-fixes" data-themes="platinum aqua mountain">
     <link rel="stylesheet" data-theme-style="theme-skins.css?v=20261223-audit-fixes"
-      data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn p1 p2 dream gc play x x360 saturn saturnjp">
+      data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn win311 p1 p2 dream gc play x x360 saturn saturnjp">
     <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261223-audit-fixes" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
+    <link rel="stylesheet" data-theme-style="win311-theme.css?v=20261223-win311" data-themes="win311">
     <link rel="stylesheet" data-theme-style="console-themes.css?v=20261223-audit-fixes" data-themes="p1 p2 dream gc play x x360">
     <link rel="stylesheet" data-theme-style="saturn-themes.css?v=20261223-saturn" data-themes="saturn saturnjp">
     <link rel="stylesheet" data-theme-style="matrix-background.css?v=20261114-dos-matrix-1" data-themes="dos">
@@ -52,7 +53,7 @@
     <link rel="stylesheet" data-theme-style="theme-grid.css?v=20261223-audit-fixes" data-themes="grid">
     <!-- Restore the saved appearance before rendering. The data-* script URLs
          let appearance.js load each canvas renderer only when it is needed. -->
-    <script src="appearance.js?v=20261223-saturn"
+    <script src="appearance.js?v=20261223-win311"
       data-matrix="matrix.js?v=20261223-audit-fixes" data-p2="p2-clock.js?v=20261223-audit-fixes"
       data-saturn="saturn-orbit.js?v=20261223-saturn"
       data-pipes="pipes.js?v=20261223-audit-fixes" data-maze="maze.js?v=20261223-audit-fixes"
@@ -436,6 +437,7 @@ SOFTWARE.
                           <option value="bee">Bee</option>
                           <option value="dos">DOS</option>
                           <option value="longhorn">Longhorn</option>
+                          <option value="win311">3.11</option>
                           <option value="p1">P1</option>
                           <option value="p2">P2</option>
                           <option value="dream">Dream</option>
@@ -483,6 +485,24 @@ SOFTWARE.
                         <select data-dos-background aria-label="Tło motywu DOS" data-en-aria-label="DOS background">
                           <option value="classic">Classic</option>
                           <option value="matrix">Matrix</option>
+                        </select>
+                      </label>
+                      <label class="appearance-picker win311-scheme-control" hidden>
+                        <span data-en="Color scheme">Schemat kolorów</span>
+                        <select data-win311-scheme aria-label="Schemat kolorów motywu 3.11" data-en-aria-label="3.11 color scheme">
+                          <option value="default">Windows Default</option>
+                          <option value="azure">Azure</option>
+                          <option value="ocean">Ocean</option>
+                          <option value="hotdog">Hot Dog Stand</option>
+                        </select>
+                      </label>
+                      <label class="appearance-picker win311-wallpaper-control" hidden>
+                        <span data-en="Wallpaper">Tapeta</span>
+                        <select data-win311-wallpaper aria-label="Tapeta motywu 3.11" data-en-aria-label="3.11 desktop wallpaper">
+                          <option value="argyle">Argyle</option>
+                          <option value="tartan">Tartan</option>
+                          <option value="solid" data-en="Solid (Teal)">Jednolita (Teal)</option>
+                          <option value="checker" data-en="50% Gray VGA">50% szarości VGA</option>
                         </select>
                       </label>
                       <span class="matrix-background-status" data-matrix-status role="status" hidden data-en="Matrix could not start. The Classic background is displayed.">Nie udało się uruchomić tła Matrix. Wyświetlono tło Classic.</span>

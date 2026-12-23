@@ -1,6 +1,6 @@
 # Savepoint 2.0
 
-Savepoint is a single-account game library with Polish and English interfaces, 26 themes, and optional animated backgrounds. Track platforms, editions, play status, and covers. Browse, filter, and sort the library or import and export it as JSON. Optional Gemini features identify games from photos, suggest covers, and flag duplicate entries for review.
+Savepoint is a single-account game library with Polish and English interfaces, 27 themes, and optional animated backgrounds. Track platforms, editions, play status, and covers. Browse, filter, and sort the library or import and export it as JSON. Optional Gemini features identify games from photos, suggest covers, and flag duplicate entries for review.
 
 Cloudflare Pages serves the frontend from `public/`. Pages Functions run the API on Cloudflare Workers. D1 stores games and sessions, R2 stores private cover copies, and Turnstile protects sign-in. The frontend requires no build step.
 

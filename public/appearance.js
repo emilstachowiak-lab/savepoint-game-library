@@ -10,10 +10,12 @@
   const CLASSIC_BACKGROUND_KEY = 'savepoint-classic-background-v1';
   const CLASSIC3_BACKGROUND_KEY = 'savepoint-classic3-background-v1';
   const DOS_BACKGROUND_KEY = 'savepoint-dos-background-v1';
+  const WIN311_SCHEME_KEY = 'savepoint-win311-scheme-v1';
+  const WIN311_WALLPAPER_KEY = 'savepoint-win311-wallpaper-v1';
   const RENDERER_IDLE_TIMEOUT_MS = 30000;
   const root = document.documentElement;
   const macThemes = ['platinum', 'aqua', 'mountain'];
-  const additionalThemes = ['liquidglass', 'oldlinux', 'ulinux', 'flinux', 'bee', 'dos', 'longhorn'];
+  const additionalThemes = ['liquidglass', 'oldlinux', 'ulinux', 'flinux', 'bee', 'dos', 'longhorn', 'win311'];
   const consoleThemes = {
     p1: 'P1', p2: 'P2', dream: 'Dream', gc: 'GC',
     play: 'Like to Play', x: 'X', x360: 'X360',
@@ -24,6 +26,10 @@
   const normalizeTheme = value => themes.includes(value) ? value : 'aero';
   const threeDBackgrounds = ['original', 'aero', 'aquarium', 'maze', 'pipes', 'clock', 'matrix', 'light-cycle'];
   const normalizeThreeDBackground = value => threeDBackgrounds.includes(value) ? value : 'original';
+  const win311Schemes = ['default', 'azure', 'ocean', 'hotdog'];
+  const normalizeWin311Scheme = value => win311Schemes.includes(value) ? value : 'default';
+  const win311Wallpapers = ['argyle', 'tartan', 'solid', 'checker'];
+  const normalizeWin311Wallpaper = value => win311Wallpapers.includes(value) ? value : 'argyle';
   // Blocked browser storage must not prevent appearance changes in this page.
   function readPreference(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -35,6 +41,8 @@
   let classicBackground = readPreference(CLASSIC_BACKGROUND_KEY) === 'maze' ? 'maze' : 'classic';
   let classic3Background = readPreference(CLASSIC3_BACKGROUND_KEY) === 'pipes' ? 'pipes' : 'classic';
   let dosBackground = readPreference(DOS_BACKGROUND_KEY) === 'matrix' ? 'matrix' : 'classic';
+  let win311Scheme = normalizeWin311Scheme(readPreference(WIN311_SCHEME_KEY));
+  let win311Wallpaper = normalizeWin311Wallpaper(readPreference(WIN311_WALLPAPER_KEY));
   const savedMotion = readPreference(MOTION_KEY);
   // Follow the system motion setting until the user saves an explicit choice.
   let motionPreference = ['on', 'off'].includes(savedMotion) ? savedMotion : null;
@@ -71,6 +79,8 @@
   root.dataset.classicBackground = classicBackground;
   root.dataset.classic3Background = classic3Background;
   root.dataset.dosBackground = dosBackground;
+  root.dataset.win311Scheme = win311Scheme;
+  root.dataset.win311Wallpaper = win311Wallpaper;
   // The script element supplies the versioned URLs for optional backgrounds.
   const backgroundScripts = document.currentScript?.dataset ?? {};
   const themeStyles = Array.from(document.querySelectorAll('link[data-theme-style]'));
@@ -153,6 +163,8 @@
     const pipesStatuses = document.querySelectorAll('[data-pipes-status]');
     const dosControls = document.querySelectorAll('select[data-dos-background]');
     const matrixStatuses = document.querySelectorAll('[data-matrix-status]');
+    const win311SchemeControls = document.querySelectorAll('select[data-win311-scheme]');
+    const win311WallpaperControls = document.querySelectorAll('select[data-win311-wallpaper]');
     const aquarium = document.getElementById('aquariumBackground');
     const reef = aquarium?.querySelector('.luna-reef');
     const colorControl = document.getElementById('backgroundColorControl');
@@ -374,6 +386,8 @@
       root.dataset.classicBackground = displayedClassic;
       root.dataset.classic3Background = displayedClassic3;
       root.dataset.dosBackground = displayedDos;
+      root.dataset.win311Scheme = win311Scheme;
+      root.dataset.win311Wallpaper = win311Wallpaper;
       for (const control of themeControls) control.value = theme;
       const warning = document.getElementById('themeLoadWarning');
       if (warning) warning.hidden = !failedTheme;
@@ -444,6 +458,16 @@
         option: 'pipes', saved: classic3Background, displayed: displayedClassic3, background: pipes });
       updateBackgroundPicker({ controls: dosControls, statuses: matrixStatuses, themeKey: 'dos',
         option: 'matrix', saved: dosBackground, displayed: displayedDos, background: matrix });
+      for (const control of win311SchemeControls) {
+        control.value = win311Scheme;
+        const label = control.closest('.win311-scheme-control');
+        if (label) label.hidden = theme !== 'win311';
+      }
+      for (const control of win311WallpaperControls) {
+        control.value = win311Wallpaper;
+        const label = control.closest('.win311-wallpaper-control');
+        if (label) label.hidden = theme !== 'win311';
+      }
       for (const control of threeDControls) {
         control.value = displayedThreeD;
         const label = control.closest('.three-d-background-control');
@@ -554,6 +578,22 @@
         dosBackground = control.value === 'matrix' ? 'matrix' : 'classic';
         savePreference(DOS_BACKGROUND_KEY, dosBackground);
         matrix.retryDownload();
+        refresh();
+      });
+    }
+    for (const control of win311SchemeControls) {
+      control.addEventListener('change', () => {
+        if (theme !== 'win311') return;
+        win311Scheme = normalizeWin311Scheme(control.value);
+        savePreference(WIN311_SCHEME_KEY, win311Scheme);
+        refresh();
+      });
+    }
+    for (const control of win311WallpaperControls) {
+      control.addEventListener('change', () => {
+        if (theme !== 'win311') return;
+        win311Wallpaper = normalizeWin311Wallpaper(control.value);
+        savePreference(WIN311_WALLPAPER_KEY, win311Wallpaper);
         refresh();
       });
     }
