@@ -37,6 +37,7 @@ function colorHarness(entries = [], { blocked = false, renderers = true } = {}) 
       test.context.window[name] = { create() { return { resize() {}, setPlaying() {}, destroy() {} }; } };
     }
     test.context.window.SavepointP2Clock = { create() { return { resize() {}, setState() {}, destroy() {} }; } };
+    test.context.window.SavepointSaturn = { create() { return { resize() {}, setState() {}, destroy() {} }; } };
   }
   if (blocked) test.context.localStorage = {
     getItem() { throw new Error('Synthetic blocked storage'); },

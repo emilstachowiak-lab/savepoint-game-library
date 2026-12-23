@@ -14,7 +14,7 @@ const MAZE_BACKGROUND_KEY = 'savepoint-classic-background-v1';
 const BACKGROUND_KEY = 'savepoint-classic3-background-v1';
 const DOS_BACKGROUND_KEY = 'savepoint-dos-background-v1';
 
-function appearanceHarness(entries = [], reduced = false, storageBlocked = false, pipesMode = 'ready', mazeMode = 'ready', p2Mode = 'ready', matrixMode = 'ready') {
+function appearanceHarness(entries = [], reduced = false, storageBlocked = false, pipesMode = 'ready', mazeMode = 'ready', p2Mode = 'ready', matrixMode = 'ready', saturnMode = 'ready') {
   const test = harness({ localStorageEntries: entries });
   const media = { matches: reduced, addEventListener() {} };
   test.context.matchMedia = () => media;
@@ -77,6 +77,31 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
       };
     }
   };
+  const saturnOrbit = { created: 0, destroyed: 0, resized: 0, active: false, motion: false, playing: false, variant: 'bios' };
+  if (saturnMode !== 'missing') test.context.window.SavepointSaturn = {
+    create(canvas, onFailure) {
+      assert.equal(canvas, test.nodes.saturnOrbitCanvas);
+      saturnOrbit.created += 1;
+      saturnOrbit.fail = onFailure;
+      if (saturnMode === 'throw') throw new Error('Synthetic Saturn factory failure');
+      if (saturnMode === 'none') return null;
+      if (saturnMode === 'initial-failure') { onFailure(); return null; }
+      if (saturnMode === 'initial-failure-with-renderer') onFailure();
+      return {
+        resize() { saturnOrbit.resized += 1; },
+        setState({ active, playing, variant }) {
+          saturnOrbit.active = Boolean(active);
+          saturnOrbit.motion = Boolean(playing);
+          saturnOrbit.playing = saturnOrbit.active && saturnOrbit.motion;
+          saturnOrbit.variant = variant;
+        },
+        destroy() {
+          saturnOrbit.destroyed += 1;
+          saturnOrbit.active = saturnOrbit.playing = false;
+        }
+      };
+    }
+  };
   const matrix = { created: 0, destroyed: 0, resized: 0, playing: false };
   if (matrixMode !== 'missing') test.context.window.SavepointMatrix = {
     create(canvas, onFailure) {
@@ -122,6 +147,8 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
     pipes,
     p2ClockStage: test.query('#p2ClockBackground'),
     p2Clock,
+    saturnOrbitStage: test.query('#saturnOrbitBackground'),
+    saturnOrbit,
     matrixStage: test.query('#matrixBackground'),
     matrix,
     chooseDos(value) {
@@ -223,7 +250,8 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
     ['liquidglass', 'Liquid Glass'], ['oldlinux', 'Old Linux'], ['ulinux', 'U Linux'],
     ['flinux', 'F Linux'], ['bee', 'Bee'], ['dos', 'DOS'], ['longhorn', 'Longhorn'],
     ['p1', 'P1'], ['p2', 'P2'], ['dream', 'Dream'], ['gc', 'GC'],
-    ['play', 'Like to Play'], ['x', 'X'], ['x360', 'X360'], ['3d', '3D'], ['grid', 'Grid']
+    ['play', 'Like to Play'], ['x', 'X'], ['x360', 'X360'],
+    ['saturn', 'Saturn'], ['saturnjp', 'Saturn JP'], ['3d', '3D'], ['grid', 'Grid']
   ];
   for (const name of ['classic', 'classic2', 'classic3']) {
     const test = appearanceHarness([[THEME_KEY, name], [MOTION_KEY, 'on']]);
@@ -940,7 +968,8 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
 {
   const names = [
     ['p1', 'P1'], ['p2', 'P2'], ['dream', 'Dream'], ['gc', 'GC'],
-    ['play', 'Like to Play'], ['x', 'X'], ['x360', 'X360']
+    ['play', 'Like to Play'], ['x', 'X'], ['x360', 'X360'],
+    ['saturn', 'Saturn'], ['saturnjp', 'Saturn JP']
   ];
   const oldSkins = ['liquidglass', 'oldlinux', 'ulinux', 'flinux', 'bee', 'dos', 'longhorn'];
   const oldMac = ['platinum', 'aqua', 'mountain'];
@@ -1031,7 +1060,7 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
   assert(test.p2ClockStage);
   assert.equal(test.p2ClockStage.hidden, true);
   assert.equal(test.p2Clock.created, 0, 'The clock must allocate no scene for another theme');
-  for (const name of ['p1', 'dream', 'gc', 'play', 'x', 'x360', 'mountain']) {
+  for (const name of ['p1', 'dream', 'gc', 'play', 'x', 'x360', 'saturn', 'saturnjp', 'mountain']) {
     test.choose(name);
     assert.equal(test.p2Clock.created, 0);
     assert.equal(test.p2ClockStage.hidden, true);
@@ -1307,4 +1336,64 @@ function attachLightCycleFixture(test) {
   assert.equal(test.root.dataset.theme, 'grid', 'Late stylesheet failures cannot change the user’s newer choice');
   assert.equal(test.nodes.themeLoadWarning.hidden, true);
   console.log('PASS: stylesheet failure shows the real fallback, retries the selected theme and ignores late errors');
+}
+
+// Both Sega Saturn color variants share one isolated orbital backdrop and stylesheet,
+// leaving all 24 existing themes untouched and unallocated when inactive.
+{
+  const test = appearanceHarness([[MAZE_BACKGROUND_KEY, 'maze'], [BACKGROUND_KEY, 'pipes']]);
+  const saturnLink = test.queryAll('link[data-theme-style]').find(link => link.dataset.themes === 'saturn saturnjp');
+  const consoleLink = test.queryAll('link[data-theme-style]').find(link => link.dataset.themes.startsWith('p1 '));
+  assert(saturnLink && consoleLink);
+  assert.equal(saturnLink.hasAttribute('href'), false);
+  assert.equal(test.saturnOrbitStage.hidden, true);
+  assert.equal(test.saturnOrbit.created, 0);
+  for (const existing of ['aero', 'luna', 'classic', 'p1', 'p2', 'dream', 'gc', 'play', 'x', 'x360', '3d', 'grid']) {
+    test.choose(existing);
+    assert.equal(test.saturnOrbit.created, 0, `${existing} must not allocate Saturn renderer`);
+    assert.equal(test.saturnOrbitStage.hidden, true);
+    assert.equal(saturnLink.hasAttribute('href'), false);
+  }
+
+  const fresh = appearanceHarness([[THEME_KEY, 'saturn']]);
+  const freshSaturnLink = fresh.queryAll('link[data-theme-style]').find(link => link.dataset.themes === 'saturn saturnjp');
+  const freshConsoleLink = fresh.queryAll('link[data-theme-style]').find(link => link.dataset.themes.startsWith('p1 '));
+  assert.equal(fresh.earlyTheme, 'saturn');
+  assert.equal(fresh.earlyThemeFamily, 'console');
+  assert.equal(freshSaturnLink.href, freshSaturnLink.dataset.themeStyle);
+  assert.equal(freshConsoleLink.hasAttribute('href'), false, 'Saturn must not load console-themes.css');
+  assert.equal(fresh.saturnOrbit.created, 1);
+  assert.equal(fresh.saturnOrbit.variant, 'bios');
+  assert.equal(fresh.saturnOrbit.active, true);
+  assert.equal(fresh.saturnOrbit.playing, true);
+  assert.equal(fresh.saturnOrbitStage.hidden, false);
+  assert(fresh.motions.every(control => !control.closest('.background-motion-control').hidden));
+
+  fresh.choose('saturnjp');
+  assert.equal(fresh.saturnOrbit.created, 1, 'Switching between Saturn and Saturn JP reuses one canvas renderer');
+  assert.equal(fresh.saturnOrbit.variant, 'jp');
+  assert.equal(fresh.saturnOrbit.active, true);
+  assert.equal(fresh.saturnOrbit.playing, true);
+  assert(fresh.queryAll('[data-console-theme-name]').every(caption => caption.textContent === 'Saturn JP'));
+
+  fresh.motions[0].checked = false;
+  fresh.fire(fresh.motions[0], 'change');
+  assert.equal(fresh.saturnOrbit.active, true);
+  assert.equal(fresh.saturnOrbit.playing, false);
+
+  fresh.document.hidden = true;
+  fresh.events.visibilitychange();
+  assert.equal(fresh.saturnOrbit.active, false);
+  fresh.document.hidden = false;
+  fresh.events.visibilitychange();
+  assert.equal(fresh.saturnOrbit.active, true);
+
+  fresh.windowEvents.pagehide({ persisted: false });
+  assert.equal(fresh.saturnOrbit.destroyed, 1);
+
+  const failed = appearanceHarness([[THEME_KEY, 'saturn']], false, false, 'ready', 'ready', 'ready', 'ready', 'throw');
+  assert.equal(failed.root.dataset.theme, 'saturn');
+  assert.equal(failed.saturnOrbitStage.hidden, true);
+  assert(failed.motions.every(control => control.closest('.background-motion-control').hidden));
+  console.log('PASS: Saturn and Saturn JP isolate styles/canvas, switch variants cleanly and preserve all existing themes');
 }
