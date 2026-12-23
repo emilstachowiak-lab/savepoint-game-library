@@ -55,9 +55,9 @@
     if (usesThreeDBackground()) return motionEnabled(threeDMotionPreference);
     return motionEnabled();
   }
-  function setThemeAttributes() {
+  function setThemeAttributes(displayedThreeD = threeDBackground) {
     root.dataset.theme = theme;
-    root.dataset.threeDBackground = threeDBackground;
+    root.dataset.threeDBackground = displayedThreeD;
     // The two families share component styles. Their palettes still match
     // individual theme keys and override the common styles in document order.
     if (additionalThemes.includes(theme)) root.dataset.themeFamily = 'additional';
@@ -77,14 +77,24 @@
   const usesThreeDAquarium = () => theme === '3d' && threeDBackground === 'aquarium';
 
   let failedTheme = '';
+  let autoRetried = false;
   let stylesheetRetry;
   let refreshOnFailure;
+  let onAquariumStyleLoad;
+  let onAquariumStyleError;
 
-  function retryThemeStyle() {
+  function retryThemeStyle(manual = false) {
+    clearTimeout(stylesheetRetry);
+    stylesheetRetry = null;
+    if (manual) autoRetried = false;
     if (!failedTheme) return;
     theme = failedTheme;
     failedTheme = '';
-    refreshOnFailure?.();
+    if (refreshOnFailure) refreshOnFailure();
+    else {
+      setThemeAttributes();
+      loadThemeStyles();
+    }
   }
 
   function loadThemeStyles(initial = false) {
@@ -102,6 +112,11 @@
     link.addEventListener('error', () => {
       link.removeAttribute('href');
       link.removeAttribute('blocking');
+      if (link === aquariumStyle && usesThreeDAquarium()) {
+        aquariumStyleFailed = true;
+        onAquariumStyleError?.();
+        return;
+      }
       // Ignore a late failure for another theme or an optional 3D background.
       if (!link.dataset.themes.split(' ').includes(theme)) return;
       failedTheme = theme;
@@ -110,9 +125,16 @@
       refreshOnFailure?.();
       // Leave the saved preference intact. A transient failure gets one
       // automatic retry, then the explicit retry button or online event.
-      if (!stylesheetRetry) stylesheetRetry = setTimeout(retryThemeStyle, 2000);
+      if (!autoRetried && !stylesheetRetry) {
+        autoRetried = true;
+        stylesheetRetry = setTimeout(() => retryThemeStyle(false), 2000);
+      }
     });
   }
+  aquariumStyle?.addEventListener('load', () => {
+    aquariumStyleFailed = false;
+    onAquariumStyleLoad?.();
+  });
   loadThemeStyles(true);
 
   function initializeAppearance() {
@@ -147,7 +169,7 @@
     let threeDScene = null;
     let threeDLoading = false;
     let threeDModuleFailed = false;
-    let failedThreeDSelection = '';
+    let failedThreeDSelection = aquariumStyleFailed && usesThreeDAquarium() ? 'aquarium' : '';
 
     const maze = createCanvasBackground(mazeStage, mazeCanvas, 'SavepointMaze', backgroundScripts.maze);
     const pipes = createCanvasBackground(pipesStage, pipesCanvas, 'SavepointPipes', backgroundScripts.pipes);
@@ -183,8 +205,10 @@
 
     function reportThreeDFailure(selection) {
       if (!usesThreeDBackground() || selection !== threeDBackground) return;
+      const changed = failedThreeDSelection !== selection;
       failedThreeDSelection = selection;
       updateThreeDStatus();
+      if (changed) Promise.resolve().then(refresh);
     }
 
     function retryThreeDBackground() {
@@ -195,10 +219,10 @@
     }
 
     function updateThreeDBackground(playing) {
-      const selection = usesThreeDBackground() ? threeDBackground : 'original';
+      const selection = usesThreeDBackground() && failedThreeDSelection !== threeDBackground ? threeDBackground : 'original';
       if (selection !== 'original' && !threeDScene && !threeDLoading && !threeDModuleFailed) {
         threeDLoading = true;
-        import('./theme-3d-backgrounds.mjs?v=20261128-3d-backgrounds').then(module => {
+        import('./theme-3d-backgrounds.mjs?v=20261223-audit-fixes').then(module => {
           if (disposed) return;
           threeDScene = module.createThreeDBackground({
             stage: document.getElementById('threeDBackground'),
@@ -254,10 +278,17 @@
         if (requested && !failed && !downloadFailed && !window[factoryName] && scriptUrl) {
           if (!script) {
             script = document.createElement('script');
+            script.dataset.savepointScriptState = 'loading';
             script.src = scriptUrl;
             script.addEventListener('load', () => {
-              if (window[factoryName]) refresh();
-              else onFailure();
+              if (window[factoryName]) {
+                script.dataset.savepointScriptState = 'loaded';
+                refresh();
+              } else {
+                script?.remove();
+                script = null;
+                onFailure();
+              }
             }, { once: true });
             script.addEventListener('error', () => {
               script?.remove();
@@ -324,8 +355,8 @@
       };
     }
 
-    function updateThemeControls(playing, displayedClassic, displayedClassic3, displayedDos) {
-      setThemeAttributes();
+    function updateThemeControls(playing, displayedClassic, displayedClassic3, displayedDos, displayedThreeD) {
+      setThemeAttributes(displayedThreeD);
       root.dataset.backgroundMotion = playing ? 'on' : 'off';
       root.dataset.classicBackground = displayedClassic;
       root.dataset.classic3Background = displayedClassic3;
@@ -389,7 +420,10 @@
       const gridPlaying = gridMotionEnabled();
       const currentMotion = currentMotionEnabled();
 
-      updateThemeControls(currentMotion, displayedClassic, displayedClassic3, displayedDos);
+      const activeThreeDBackground = usesThreeDBackground() && failedThreeDSelection !== threeDBackground;
+      const displayedThreeD = activeThreeDBackground ? threeDBackground : 'original';
+
+      updateThemeControls(currentMotion, displayedClassic, displayedClassic3, displayedDos, displayedThreeD);
       updateBackgroundPicker({ controls: mazeControls, statuses: mazeStatuses, themeKey: 'classic',
         option: 'maze', saved: classicBackground, displayed: displayedClassic, background: maze });
       updateBackgroundPicker({ controls: pipesControls, statuses: pipesStatuses, themeKey: 'classic3',
@@ -397,13 +431,13 @@
       updateBackgroundPicker({ controls: dosControls, statuses: matrixStatuses, themeKey: 'dos',
         option: 'matrix', saved: dosBackground, displayed: displayedDos, background: matrix });
       for (const control of threeDControls) {
-        control.value = threeDBackground;
+        control.value = displayedThreeD;
         const label = control.closest('.three-d-background-control');
         if (label) label.hidden = theme !== '3d';
       }
       updateThreeDStatus();
       updateMotionControls(currentMotion,
-        activePipes || activeMaze || activeP2 || activeMatrix || activeLightCycle || usesThreeDBackground());
+        activePipes || activeMaze || activeP2 || activeMatrix || activeLightCycle || activeThreeDBackground);
       // This controller owns only Aero's original picker. The shared static
       // desktop color/reset controls are owned by static-background-colors.js.
       if (colorControl) colorControl.hidden = theme !== 'aero';
@@ -420,11 +454,21 @@
     }
 
     refreshOnFailure = refresh;
-    document.getElementById('retryThemeStyle')?.addEventListener('click', retryThemeStyle);
+    onAquariumStyleLoad = () => {
+      if (usesThreeDAquarium()) {
+        failedThreeDSelection = '';
+        refresh();
+      }
+    };
+    onAquariumStyleError = () => {
+      reportThreeDFailure('aquarium');
+    };
+    document.getElementById('retryThemeStyle')?.addEventListener('click', () => retryThemeStyle(true));
     for (const control of themeControls) {
       control.addEventListener('change', () => {
         clearTimeout(stylesheetRetry);
         stylesheetRetry = null;
+        autoRetried = false;
         failedTheme = '';
         theme = normalizeTheme(control.value);
         savePreference(THEME_KEY, theme);
@@ -442,18 +486,6 @@
         refresh();
       });
     }
-    aquariumStyle?.addEventListener('load', () => {
-      aquariumStyleFailed = false;
-      if (usesThreeDAquarium()) {
-        failedThreeDSelection = '';
-        refresh();
-      }
-    });
-    aquariumStyle?.addEventListener('error', () => {
-      if (!usesThreeDAquarium()) return;
-      aquariumStyleFailed = true;
-      reportThreeDFailure('aquarium');
-    });
     // These console-style controls reuse the collection's existing actions.
     // They neither submit data nor change authentication or saved game records.
     for (const control of document.querySelectorAll('[data-console-action]')) {
@@ -512,7 +544,7 @@
     }
     document.addEventListener('visibilitychange', refresh);
     addEventListener('online', () => {
-      retryThemeStyle();
+      retryThemeStyle(true);
       for (const background of backgrounds) background.retryDownload();
       if (theme === '3d') retryThreeDBackground();
       refresh();

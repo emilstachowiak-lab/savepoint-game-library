@@ -181,10 +181,12 @@
         return true;
       } catch { fail(); return false; }
     }
+    const onContextLost = () => fail();
     function destroy() {
       if (disposed) return;
       stop();
       disposed = true;
+      canvas?.removeEventListener?.('contextlost', onContextLost);
       streams = [];
       context = null;
       releaseBitmap();
@@ -192,7 +194,11 @@
 
     try { context = canvas?.getContext('2d', { alpha: false }); } catch {}
     if (!context) { fail(); return null; }
-    if (!resize()) return null;
+    canvas?.addEventListener?.('contextlost', onContextLost);
+    if (!resize()) {
+      canvas?.removeEventListener?.('contextlost', onContextLost);
+      return null;
+    }
     return { resize, setPlaying, destroy };
   }
 

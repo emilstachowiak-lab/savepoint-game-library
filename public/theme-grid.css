@@ -49,7 +49,7 @@ html[data-theme="grid"] #appShell {
 
 html[data-theme="grid"] #appShell .topbar {
   position: relative;
-  z-index: 2;
+  z-index: 15;
   min-height: 59px;
   margin-inline: calc(-1 * var(--grid-gutter));
   padding: 8px var(--grid-gutter);
@@ -87,7 +87,8 @@ html[data-theme="grid"] #appShell .brand-mark {
   filter: hue-rotate(-22deg) drop-shadow(0 0 6px #48ddeb5c);
 }
 
-html[data-theme="grid"] #appShell :is(.app-menu-toggle, .local-badge, .primary, .secondary, .icon-btn) {
+html[data-theme="grid"] #appShell :is(.app-menu-toggle, .local-badge, .primary, .secondary, .icon-btn),
+html[data-theme="grid"] #collectionUndo .secondary {
   border-color: var(--grid-input-line);
   border-radius: 5px;
   background: var(--grid-raised);
@@ -110,7 +111,8 @@ html[data-theme="grid"] #appShell .dot {
   box-shadow: 0 0 8px #61e4f0a0;
 }
 
-html[data-theme="grid"] #appShell :is(.app-menu-toggle[aria-expanded="true"], .app-menu-toggle:hover, .secondary:hover:not(:disabled), .icon-btn:hover) {
+html[data-theme="grid"] #appShell :is(.app-menu-toggle[aria-expanded="true"], .app-menu-toggle:hover, .secondary:hover:not(:disabled), .icon-btn:hover),
+html[data-theme="grid"] #collectionUndo .secondary:hover:not(:disabled) {
   border-color: #79cbd5;
   background: #20414e;
   box-shadow: none;
@@ -128,7 +130,7 @@ html[data-theme="grid"] #appShell .primary:hover:not(:disabled) {
   background: #235c6e;
 }
 
-html[data-theme="grid"] #appShell :is(button, input, select, summary, a):focus-visible {
+html[data-theme="grid"] :is(#appShell, #collectionUndo) :is(button, input, select, summary, a):focus-visible {
   outline: 2px solid var(--grid-cyan);
   outline-offset: 2px;
 }
@@ -310,7 +312,7 @@ html[data-theme="grid"] #appShell .toolbar {
   box-shadow: none;
 }
 
-html[data-theme="grid"] #appShell :is(.toolbar input, .toolbar select, .appearance-picker select) {
+html[data-theme="grid"] #appShell :is(.toolbar input, .toolbar select, .appearance-picker select, .bulk-fields select) {
   min-height: 40px;
   border: 1px solid var(--grid-input-line);
   border-radius: 5px;
@@ -324,7 +326,7 @@ html[data-theme="grid"] #appShell .toolbar input::placeholder {
   opacity: 1;
 }
 
-html[data-theme="grid"] #appShell :is(.toolbar select, .appearance-picker select) option {
+html[data-theme="grid"] #appShell :is(.toolbar select, .appearance-picker select, .bulk-fields select) option {
   background: var(--grid-panel);
   color: var(--grid-ink);
 }
@@ -494,6 +496,12 @@ html[data-theme="grid"] #appShell .footer {
   }
 }
 
+@media (max-width: 430px) {
+  html[data-theme="grid"] #appShell .game-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 360px) {
   html[data-theme="grid"] #appShell {
     --grid-gutter: 10px;
@@ -514,7 +522,7 @@ html[data-theme="grid"] #appShell .footer {
 }
 
 @media (pointer: coarse) {
-  html[data-theme="grid"] #appShell :is(.toolbar input, .toolbar select) {
+  html[data-theme="grid"] #appShell :is(.toolbar input, .toolbar select, .appearance-picker select) {
     min-height: 44px;
   }
 
@@ -587,13 +595,13 @@ html[data-theme="grid"] #authScreen .auth-brand-logo {
   filter: drop-shadow(0 0 11px #68eaf62e);
 }
 
-html[data-theme="grid"] #authScreen :is(.auth-brand-title, .auth-brand h2, .auth-card h1) {
+html[data-theme="grid"] #authScreen :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline, .auth-card h1) {
   color: var(--grid-ink);
   font-weight: 650;
   text-shadow: none;
 }
 
-html[data-theme="grid"] #authScreen :is(.auth-brand-eyebrow, .auth-brand h2 span:last-child) {
+html[data-theme="grid"] #authScreen :is(.auth-brand-eyebrow, .auth-brand h2 span:last-child, .auth-brand-headline span:last-child) {
   color: var(--grid-cyan);
 }
 
@@ -867,7 +875,8 @@ html[data-theme="grid"] #duplicatesBackdrop .duplicates-error {
 }
 
 html[data-theme="grid"] #toast,
-html[data-theme="grid"] #sessionWarning {
+html[data-theme="grid"] #sessionWarning,
+html[data-theme="grid"] #collectionUndo {
   border-color: var(--grid-input-line);
   background: var(--grid-panel);
   color: var(--grid-ink);

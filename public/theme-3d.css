@@ -80,6 +80,11 @@ html[data-theme="3d"] #appShell .primary {
   font-weight: 650;
 }
 
+html[data-theme="3d"] #connectionStatus[style*="border-color"] {
+  border-color: #b46e69 !important;
+  color: #ffb8b0 !important;
+}
+
 html[data-theme="3d"] #appShell :is(.app-menu-toggle, .primary, .secondary):hover:not(:disabled),
 html[data-theme="3d"] #collectionUndo .secondary:hover:not(:disabled),
 html[data-theme="3d"] #appMenu #staticBackgroundColorReset:hover:not(:disabled) {
@@ -708,7 +713,7 @@ html[data-theme="3d"] #authScreen .auth-brand-logo {
   filter: drop-shadow(0 3px 6px #110a16b3);
 }
 
-html[data-theme="3d"] #authScreen :is(.auth-brand-title, .auth-brand h2, .auth-card h1) {
+html[data-theme="3d"] #authScreen :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline, .auth-card h1) {
   color: var(--text);
   font-weight: 650;
   text-shadow: none;

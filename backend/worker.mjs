@@ -13,6 +13,7 @@ const bulkRequestLimit = 2000000;
 const largeRequestsByFormat = new Map([
   // A valid 65,535-byte cover URL plus game fields can exceed the default JSON limit.
   ['game', { action: 'save', limit: uploadGroupLimit }],
+  ['preview-cover', { action: 'preview-cover', limit: uploadGroupLimit }],
   ['rows', { action: 'collection-upload-group', limit: uploadGroupLimit }],
   [aiLargeChunkFormat, { action: 'ai-upload-chunk', limit: uploadGroupLimit }],
   ['bulk-edit', { action: 'collection-bulk-edit', limit: bulkRequestLimit }],

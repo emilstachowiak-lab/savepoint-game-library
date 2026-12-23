@@ -275,13 +275,19 @@
         return true;
       } catch { fail(); return false; }
     }
+    const onContextLost = () => fail();
     function destroy() {
       if (disposed) return;
       stop(); disposed = true; image = null;
+      canvas?.removeEventListener?.('contextlost', onContextLost);
       releaseBitmap();
     }
 
-    if (!resize()) return null;
+    canvas?.addEventListener?.('contextlost', onContextLost);
+    if (!resize()) {
+      canvas?.removeEventListener?.('contextlost', onContextLost);
+      return null;
+    }
     return { setPlaying, resize, destroy };
   }
 

@@ -256,16 +256,22 @@
       } catch { fail(); return false; }
     }
 
+    const onContextLost = () => fail();
     function destroy() {
       if (disposed) return;
       stop();
       disposed = true;
+      canvas?.removeEventListener?.('contextlost', onContextLost);
       routes = [];
       try { canvas.width = 1; canvas.height = 1; } catch {}
     }
 
     try { newScene(); } catch { fail(); return null; }
-    if (!resize()) return null;
+    canvas?.addEventListener?.('contextlost', onContextLost);
+    if (!resize()) {
+      canvas?.removeEventListener?.('contextlost', onContextLost);
+      return null;
+    }
     return { setPlaying, resize, destroy };
   }
 

@@ -305,7 +305,7 @@ html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-brand::after,
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-brand-wave { display: none; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-brand-logo { filter: none; }
-html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.auth-brand-title, .auth-brand h2) { color: var(--mac-brand-ink); font-weight: 500; text-shadow: none; }
+html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline) { color: var(--mac-brand-ink); font-weight: 500; text-shadow: none; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.auth-brand-eyebrow, .auth-brand-description) { color: var(--mac-brand-muted); }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-body { padding: var(--mac-auth-padding); background: var(--mac-surface); }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .auth-heading { flex-wrap: wrap; }

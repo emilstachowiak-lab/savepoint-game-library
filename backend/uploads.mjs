@@ -142,7 +142,7 @@ async function storePart(db, session, kind, id, offset, end, data, staged, decis
   if (!state) issue(kind, 'missing');
   if (decisions && state.mode !== 'rows:backup') issue(kind, 'invalid');
   if (kind === 'collection' && isRowUpload(state.mode) !== staged) issue(kind, 'invalid');
-  if (state.state !== 'uploading') fail(409, 'collection_upload_uncertain');
+  if (state.state !== 'uploading') fail(409, kind === 'ai' ? 'ai_upload_expired' : 'collection_upload_uncertain');
   if (staged && state.offset === offset && state.total_staged_bytes + newBytes > collectionStageBytes) {
     fail(413, 'collection_import_too_large');
   }

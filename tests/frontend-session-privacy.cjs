@@ -498,7 +498,8 @@ async function main(){
   await p;
   await flush();
   assert.equal(state(t).games,0);
-  assert.equal(t.nodes.modalBackdrop.hidden,false,'Normal hidden defaults are restored for the next login');
+  assert.equal(t.nodes.modalBackdrop.hidden,true,'Closed dialog remains hidden until reopened on the next login');
+  assert.equal(t.nodes.deleteModalBackdrop.hidden,true);
   await finishLogout(t);
   console.log('PASS: an expired session clears forms and restores dialog defaults for a future login');
  }

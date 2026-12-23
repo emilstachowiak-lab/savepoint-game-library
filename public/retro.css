@@ -213,7 +213,7 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
   color: #161616;
 }
 
-html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.toolbar input, .toolbar select, .field input, .field select, .auth-field input):focus {
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input):focus {
   border-color: #404040;
   box-shadow: inset 1px 1px #000, 1px 1px #fff;
 }
@@ -328,7 +328,7 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-brand::after, .auth-brand-wave) { display: none; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-brand-logo { filter: none; }
 
-html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-brand-title, .auth-brand h2) {
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline) {
   color: var(--retro-navy);
   font-weight: bold;
   text-shadow: none;
@@ -357,7 +357,7 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
   text-shadow: none;
 }
 
-html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-heading .filter-label { color: #111; text-shadow: 0 1px #ffffff99; }
+html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-heading .filter-label { color: #fff; text-shadow: 0 1px #00000066; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-intro, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: var(--muted); }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-field input, .game-modal .field input)::placeholder { color: #626262; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-password-toggle { border-radius: 0; color: #444; }

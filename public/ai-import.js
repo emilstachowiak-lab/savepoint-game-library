@@ -340,6 +340,7 @@
     let returnFocus = null;
     let previousInert = null;
     let cameraStream = null;
+    let cameraTrackCleanups = [];
     let cameraGeneration = 0;
     let fieldSequence = 0;
     const controllers = new Set();
@@ -416,12 +417,24 @@
     }
     function stopCamera() {
       cameraGeneration++;
+      for (const cleanup of cameraTrackCleanups) cleanup();
+      cameraTrackCleanups = [];
       stopTracks(cameraStream);
       cameraStream = null;
       if (nodes?.video) {
         nodes.video.pause?.();
         nodes.video.srcObject = null;
         nodes.camera.hidden = true;
+      }
+    }
+
+    function handleCameraInterruption() {
+      if (!cameraStream && phase !== 'camera-opening') return;
+      stopCamera();
+      if (opened && (phase === 'camera' || phase === 'camera-opening')) {
+        phase = rows.length ? 'review' : photo ? 'ready' : 'idle';
+        status('Aparat zatrzymano.', 'Camera stopped.');
+        updateSummary();
       }
     }
 
@@ -436,12 +449,8 @@
     function suspend() {
       if (!opened) return;
       backdrop.hidden = true;
-      if (cameraStream || phase === 'camera-opening') {
-        stopCamera();
-        phase = rows.length ? 'review' : photo ? 'ready' : 'idle';
-        status('Aparat zatrzymano.', 'Camera stopped.');
-        updateSummary();
-      }
+      for (const row of rows) row.preview.suspend();
+      handleCameraInterruption();
     }
 
     // Closing destroys all photo and candidate nodes rather than hiding them.
@@ -479,20 +488,22 @@
 
     function reviewKey(title, platform) {
       const normalize = value => String(value || '').trim().normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ');
-      return JSON.stringify([normalize(title), String(platform || '').split(',').map(normalize).sort()]);
+      const normalizedTitle = normalize(title);
+      if (!normalizedTitle) return '';
+      return JSON.stringify([normalizedTitle, String(platform || '').split(',').map(normalize).filter(Boolean).sort()]);
     }
     function duplicateFlags() {
       const games = options.getGames?.();
       // Collection updates replace the array. Reuse its index while the user
       // edits candidates, whose own duplicate flags may change on each edit.
       if (games !== previousCollection) {
-        collectionKeys = new Set((games || []).map(game => reviewKey(game.title, game.platform)));
+        collectionKeys = new Set((games || []).map(game => reviewKey(game.title, game.platform)).filter(Boolean));
         previousCollection = games;
       }
       const keys = rows.map(row => reviewKey(row.title.value, row.platform.value));
       const counts = new Map();
-      for (const key of keys) counts.set(key, (counts.get(key) || 0) + 1);
-      return keys.map(key => collectionKeys.has(key) || counts.get(key) > 1);
+      for (const key of keys) if (key) counts.set(key, (counts.get(key) || 0) + 1);
+      return keys.map(key => Boolean(key) && (collectionKeys.has(key) || counts.get(key) > 1));
     }
     function updateSummary() {
       if (!nodes) return;
@@ -682,8 +693,9 @@
     function coverSearchLinks(parent, title) {
       const links = node('div', 'cover-search-links', parent);
       const google = coverLink(links, 'Szukaj w Grafice Google', 'Search Google Images');
-      label(google, 'Szukaj okładki w Grafice Google (otwiera nową kartę)', 'Find a cover in Google Images (opens in a new tab)', 'aria-label');
+      label(google, 'Szukaj w Grafice Google (otwiera nową kartę)', 'Search Google Images (opens in a new tab)', 'aria-label');
       const coverProject = coverLink(links, 'Szukaj w The Cover Project', 'Search The Cover Project');
+      label(coverProject, 'Szukaj w The Cover Project (otwiera nową kartę)', 'Search The Cover Project (opens in a new tab)', 'aria-label');
       function update() {
         const query = title.value.trim();
         google.href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(query ? query + ' game cover' : 'video game cover');
@@ -756,6 +768,7 @@
       };
       let previewPhase = 'empty';
       let disposed = false;
+      let needsReload = false;
       let revision = 0;
       let timer = null;
       let loader = null;
@@ -799,16 +812,17 @@
       }
       function update(immediate = false, waitForView = false) {
         if (disposed) return;
+        needsReload = false;
         clear();
         const value = cover.value.trim();
-        const url = coverAddress(value);
+        const url = coverAddress(value, true);
         previewPhase = !value ? 'empty' : !url ? 'invalid' : 'loading';
         refresh();
         if (!url) return;
         const version = revision;
         let failedLoad = false;
         const active = () => !disposed && version === revision && opened && options.isCurrent(generation) && frame.isConnected
-          && coverAddress(cover.value.trim()) === url;
+          && coverAddress(cover.value.trim(), true) === url;
         function failed(error) {
           if (!active() || failedLoad) return;
           messages.error = (error?.payload && options.errorText?.(error))
@@ -866,6 +880,18 @@
       update(true, true);
       return {
         refresh,
+        suspend() {
+          if (disposed) return;
+          if (previewPhase === 'loading' || requestController || timer || loader || pendingCoverPreviews.has(frame)) {
+            needsReload = true;
+            clear();
+          }
+        },
+        resume() {
+          if (disposed || !needsReload) return;
+          needsReload = false;
+          update(true, true);
+        },
         destroy() {
           if (disposed) return;
           clear();
@@ -931,7 +957,7 @@
         bindings = bindings.filter(entry => !card.contains(entry.element));
         card.remove();
         changed();
-        nodes.confirm.focus();
+        ((!nodes.confirm.disabled && nodes.confirm) || rows[0]?.title || nodes.choose || nodes.close).focus();
       });
       return row;
     }
@@ -1007,6 +1033,11 @@
         } });
         if (!current(token) || cameraToken !== cameraGeneration) { stopTracks(stream); return; }
         cameraStream = stream;
+        for (const track of stream.getTracks?.() || []) {
+          const onEnded = () => { if (cameraStream === stream) handleCameraInterruption(); };
+          track.addEventListener?.('ended', onEnded, { once: true });
+          cameraTrackCleanups.push(() => track.removeEventListener?.('ended', onEnded));
+        }
         nodes.video.srcObject = stream;
         nodes.camera.hidden = false;
         const playback = nodes.video.play?.();
@@ -1014,18 +1045,18 @@
         phase = 'camera';
         status('Ustaw gry w kadrze i wybierz „Wykonaj zdjęcie”.', 'Frame the games and choose “Capture photo”.');
       } catch {
-        if (!current(token)) return;
-        phase = 'idle';
+        if (!current(token) || cameraToken !== cameraGeneration) return;
+        phase = rows.length ? 'review' : photo ? 'ready' : 'idle';
         showError(failure('Nie udało się uruchomić aparatu. Sprawdź uprawnienia i dostępność kamery lub wybierz zdjęcie z urządzenia.',
           'Could not start the camera. Check camera permissions and availability, or choose a photo from your device.'));
-      } finally { if (current(token)) updateSummary(); }
+      } finally { if (current(token) && cameraToken === cameraGeneration) updateSummary(); }
     }
     async function capturePhoto() {
       if (!opened || phase !== 'camera' || !cameraStream || busy()) return;
       const width = nodes.video.videoWidth;
       const height = nodes.video.videoHeight;
       if (!(width > 0 && height > 0)) return;
-      const token = operation;
+      const token = ++operation;
       const canvas = document.createElement('canvas');
       try {
         const scale = Math.min(1, 1600 / Math.max(width, height));
@@ -1036,15 +1067,18 @@
         context.drawImage(nodes.video, 0, 0, canvas.width, canvas.height);
         // Freeze the frame first, then release the camera before JPEG encoding.
         stopCamera();
-        phase = 'idle';
+        phase = 'preparing';
+        status('Przygotowuję podgląd zdjęcia…', 'Preparing the photo preview…');
+        updateSummary();
         const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .85));
         guard(token);
         if (!blob) throw new Error('Camera capture unavailable');
+        phase = 'idle';
         await prepareSelection(blob);
       } catch (error) {
         if (!current(token)) return;
         stopCamera();
-        phase = 'idle';
+        phase = rows.length ? 'review' : photo ? 'ready' : 'idle';
         showError(failure('Nie udało się wykonać zdjęcia. Spróbuj ponownie lub wybierz zdjęcie z urządzenia.',
           'Could not capture the photo. Try again or choose a photo from your device.'));
         updateSummary();
@@ -1167,22 +1201,30 @@
     }
     async function save() {
       if (!opened || busy() || !nodes.confirm.checked || !rows.some(row => row.selected.checked)) return;
-      if (!pendingSave) {
-        try { pendingSave = selectedGames(); }
+      let batch = pendingSave;
+      if (!batch) {
+        try { batch = selectedGames(); }
         catch (error) { showError(error); return; }
       }
-      const token = operation;
+      if (!batch.length || batch.length > MAX_GAMES) {
+        pendingSave = null;
+        showError(new Error('Invalid selection'));
+        return;
+      }
+      const body = { action: 'ai-add', confirmed: true, games: batch, delta: true };
+      if (new TextEncoder().encode(JSON.stringify(body)).length > 65536) {
+        pendingSave = null;
+        showError(failure('Wybrane dane są zbyt duże. Skróć adresy okładek lub dodaj mniej gier naraz.', 'The selected data is too large. Shorten cover URLs or add fewer games at once.'));
+        return;
+      }
+      stopCamera();
+      const token = ++operation;
       phase = 'saving';
       updateSummary();
       try {
         await options.ensureReady(generation);
         guard(token);
-        if (!pendingSave.length || pendingSave.length > MAX_GAMES) throw new Error('Invalid selection');
-        const body = { action: 'ai-add', confirmed: true, games: pendingSave, delta: true };
-        if (new TextEncoder().encode(JSON.stringify(body)).length > 65536) {
-          pendingSave = null;
-          throw failure('Wybrane dane są zbyt duże. Skróć adresy okładek lub dodaj mniej gier naraz.', 'The selected data is too large. Shorten cover URLs or add fewer games at once.');
-        }
+        pendingSave = batch;
         status('Dodaję potwierdzone gry…', 'Adding the confirmed games…');
         updateSummary();
         const result = await request(body, token);
@@ -1198,7 +1240,7 @@
         // happened after commit, so keep the batch available for exact replay.
         if ([400, 409, 413, 415, 422].includes(error?.status)) pendingSave = null;
         phase = 'review';
-        showError(error);
+        if (!error?.staleSession && !error?.sessionExpired) showError(error);
         updateSummary();
       }
     }
@@ -1212,7 +1254,9 @@
       });
       nodes.cameraButton.addEventListener('click', startCamera);
       nodes.cameraFile.addEventListener('change', chooseCameraPhoto);
-      nodes.video.addEventListener('loadedmetadata', updateSummary);
+      for (const eventName of ['loadedmetadata', 'loadeddata', 'playing', 'resize']) {
+        nodes.video.addEventListener(eventName, updateSummary);
+      }
       nodes.capture.addEventListener('click', capturePhoto);
       nodes.cameraCancel.addEventListener('click', () => {
         stopCamera();
@@ -1289,13 +1333,21 @@
     }
     const click = () => { void open(); };
     const outside = event => { if (event.target === backdrop && phase !== 'saving') close(); };
+    const onVisibilityChange = () => { if (document.hidden) handleCameraInterruption(); };
+    const onPageHide = () => { handleCameraInterruption(); };
     button.addEventListener('click', click);
     backdrop.addEventListener('click', outside);
     document.addEventListener('keydown', keydown);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof addEventListener === 'function') addEventListener('pagehide', onPageHide);
     backdrop.hidden = true;
     return {
       open, close, refreshLanguage, suspend,
-      resume() { if (opened) backdrop.hidden = false; },
+      resume() {
+        if (!opened) return;
+        backdrop.hidden = false;
+        for (const row of rows) row.preview.resume();
+      },
       clearPrivateData() { close(false); },
       destroy() {
         if (disposed) return;
@@ -1304,6 +1356,8 @@
         button.removeEventListener('click', click);
         backdrop.removeEventListener('click', outside);
         document.removeEventListener('keydown', keydown);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        if (typeof removeEventListener === 'function') removeEventListener('pagehide', onPageHide);
       }
     };
   }

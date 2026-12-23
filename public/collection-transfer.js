@@ -483,7 +483,7 @@ if (typeof WorkerGlobalScope === 'function' && globalThis instanceof WorkerGloba
       if (!Array.isArray(records)) globalThis.postMessage({ records: null });
       else if (records.length > MAX_COLLECTION_IMPORT_ROWS) globalThis.postMessage({ tooMany: true });
       else globalThis.postMessage({
-        records: records.map(record => record && typeof record === 'object' ? backupGame(record) : null),
+        records: records.map(record => record && typeof record === 'object' && !Array.isArray(record) ? backupGame(record) : null),
       });
     } catch { globalThis.postMessage({ invalid: true }); }
   };

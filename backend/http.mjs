@@ -40,12 +40,12 @@ export const securityHeaders = {
   'Strict-Transport-Security': 'max-age=31536000',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=()',
-  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; upgrade-insecure-requests",
+  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://challenges.cloudflare.com; upgrade-insecure-requests",
   'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
 };
 
 export function language(request) {
-  const preferred = (request.headers.get('Accept-Language') ?? '').split(',')[0].trim().toLowerCase();
+  const preferred = (request.headers.get('Accept-Language') ?? '').split(',')[0].split(';')[0].trim().toLowerCase();
   return { preferred, lang: /^en(?:-[a-z0-9]{1,8})*$/.test(preferred) ? 'en' : 'pl' };
 }
 

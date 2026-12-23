@@ -67,6 +67,12 @@ function uiError(polish, english) {
 // The API sends the other language alongside its primary error. Errors created
 // in the browser instead carry an optional English message on the Error object.
 function uiErrorText(error) {
+  if (error instanceof TypeError && !error?.payload && !error?.englishMessage) {
+    return [
+      'Nie udało się połączyć z serwerem. Sprawdź połączenie i spróbuj ponownie.',
+      'Could not connect to the server. Check your connection and try again.'
+    ];
+  }
   const polish = error?.payload?.errorDefault || error?.message || '';
   const english = error?.payload?.errorEnglish
     || (error?.payload?.errorDefault ? error.message : error?.englishMessage)
@@ -463,6 +469,9 @@ function getCollectionMetadata() {
   if (collectionMetadataCache?.games === games && collectionMetadataCache.language === uiLanguage) {
     return collectionMetadataCache;
   }
+  if (collectionMetadataCache && collectionMetadataCache.language !== uiLanguage) {
+    detachedGridCards.clear();
+  }
   const previousEntries = collectionMetadataCache?.language === uiLanguage
     ? new Map(collectionMetadataCache.entries.map(entry => [entry.game, entry])) : new Map();
   const entries = games.map(game => previousEntries.get(game) ?? ({
@@ -481,7 +490,7 @@ function getCollectionMetadata() {
     games, entries, platforms, language: uiLanguage,
     sortedEntries: new Map(),
     titleOptions: titles.map(title => `<option value="${esc(title)}"></option>`).join(''),
-    platformOptions: `<option value="">${uiText('Wszystkie konsole', 'All platforms')}</option>` + platforms
+    platformOptions: `<option value="">${uiText('Wszystkie konsole', 'All consoles')}</option>` + platforms
       .map(platform => `<option value="${esc(platform)}">${esc(gameLabel('platform', platform))}</option>`).join(''),
     doneCount: games.filter(game => game.status === 'Ograna').length
   };
@@ -640,6 +649,7 @@ let coverPreviewTimer = null;
 let coverPreviewWatchdog = null;
 let coverPreviewRequest = null;
 let coverPreviewObjectUrl = null;
+let coverPreviewActiveUrl = '';
 function releaseCoverPreview() {
   clearTimeout(coverPreviewWatchdog);
   coverPreviewWatchdog = null;
@@ -653,6 +663,7 @@ function clearCoverPreview() {
   coverPreviewGeneration++;
   clearTimeout(coverPreviewTimer);
   coverPreviewTimer = null;
+  coverPreviewActiveUrl = '';
   const image = $('coverPreview');
   image.onload = null;
   image.onerror = null;
@@ -670,7 +681,11 @@ async function requestCoverPreview(url, generation, signal) {
   if (signal?.aborted) throw staleSessionError();
   const response = await fetch(API_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Accept-Language': uiLanguage },
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept-Language': uiLanguage,
+      'X-Savepoint-Upload-Format': 'preview-cover',
+    },
     body: JSON.stringify({ action: 'preview-cover', url }),
     credentials: 'same-origin',
     cache: 'no-store',
@@ -829,19 +844,25 @@ function updateCoverPreviewTitle() {
 // the authenticated preview endpoint to load a draft into a local blob.
 function updateCoverPreview(immediate = false) {
   if (!gameFormPresentationAvailable) return;
-  clearCoverPreview();
-  if (logoutPending || !$('modalBackdrop').classList.contains('open')) return;
-  updateCoverPreviewTitle();
+  const open = !logoutPending && $('modalBackdrop').classList.contains('open');
   const value = $('coverUrl').value.trim();
+  const url = value ? safeImageUrl(value) : '';
+  if (immediate && open && url && !coverPreviewTimer && coverPreviewActiveUrl === url) {
+    updateCoverPreviewTitle();
+    return;
+  }
+  clearCoverPreview();
+  if (!open) return;
+  updateCoverPreviewTitle();
   if (!value) {
     setUiText($('coverPreviewStatus'), 'Wklej adres okładki', 'Paste a cover URL');
     return;
   }
-  const url = safeImageUrl(value);
   if (!url) {
     setUiText($('coverPreviewStatus'), 'Wpisz poprawny adres okładki', 'Enter a valid cover URL');
     return;
   }
+  coverPreviewActiveUrl = url;
   const generation = coverPreviewGeneration;
   const session = sessionGeneration;
   const isCurrent = () => generation === coverPreviewGeneration && session === sessionGeneration &&
@@ -853,6 +874,7 @@ function updateCoverPreview(immediate = false) {
   const showFailure = error => {
     if (!isCurrent() || failed) return;
     failed = true;
+    coverPreviewActiveUrl = '';
     image.onload = image.onerror = null;
     image.removeAttribute('src');
     releaseCoverPreview();
@@ -967,9 +989,9 @@ function renderGameCard(entry) {
     .join('');
   const editLabel = uiText('Edytuj', 'Edit') + ' ' + title;
   const deleteLabel = uiText('Usuń', 'Delete') + ' ' + title;
-  const editButton = `<button class="icon-btn" title="${editLabel}" aria-label="${editLabel}"` +
+  const editButton = `<button type="button" class="icon-btn" title="${editLabel}" aria-label="${editLabel}"` +
     ` data-game-action="edit" data-game-id="${id}">${aeroIcon('pencil')}</button>`;
-  const deleteButton = `<button class="icon-btn" title="${deleteLabel}" aria-label="${deleteLabel}"` +
+  const deleteButton = `<button type="button" class="icon-btn" title="${deleteLabel}" aria-label="${deleteLabel}"` +
     ` data-game-action="delete" data-game-id="${id}">${aeroIcon('trash-2')}</button>`;
 
   return '<article class="game-card">' +
@@ -1008,7 +1030,7 @@ function renderCoverflow(grid, list, platform, platforms) {
   if (!coverflowModule) {
     if (!coverflowLoading) {
       coverflowLoading = true;
-      import('./theme-3d.mjs?v=20261216-audit').then(module => {
+      import('./theme-3d.mjs?v=20261223-audit-fixes').then(module => {
         coverflowModule = module;
       }, () => {
         coverflowUnavailable = true;
@@ -1112,8 +1134,16 @@ function render() {
   // Keep a bounded cache of cards hidden by filters. Set iteration evicts
   // the oldest detached cards first when the collection is large.
   function retainDetachedCards(visibleEntries) {
-    if (!largeGrid) return;
     const visible = new Set(visibleEntries);
+    if (!largeGrid) {
+      if (detachedGridCards.size) {
+        for (const entry of detachedGridCards) {
+          if (!visible.has(entry)) entry.card = null;
+        }
+        detachedGridCards.clear();
+      }
+      return;
+    }
     for (const entry of visible) detachedGridCards.delete(entry);
     const previous = renderedGridEntries ?? [];
     for (let index = previous.length - 1; index >= 0; index--) {
@@ -1147,7 +1177,7 @@ function render() {
       : uiText('Zmień wyszukiwanie lub filtry, aby zobaczyć więcej wyników.',
         'Change your search or filters to see more results.');
     const addFirstGame = isEmpty
-      ? `<button class="primary" data-action="add-first">${aeroIcon('plus')}${uiText('Dodaj pierwszą grę', 'Add your first game')}</button>`
+      ? `<button type="button" class="primary" data-action="add-first">${aeroIcon('plus')}${uiText('Dodaj pierwszą grę', 'Add your first game')}</button>`
       : '';
     grid.innerHTML = `<div class="empty"><div class="empty-icon">${aeroIcon(isEmpty ? 'library-big' : 'search-x')}</div>
       <h2>${title}</h2>
@@ -1167,7 +1197,11 @@ function render() {
 
   // A new render or a session lock invalidates any queued animation frame.
   function mountCards(start) {
-    if (version !== gridRenderVersion || privacySuspended || logoutPending) return;
+    if (version !== gridRenderVersion || logoutPending) return;
+    if (privacySuspended) {
+      gridRenderPending = true;
+      return;
+    }
     const end = largeGrid ? Math.min(start + GRID_BATCH_SIZE, list.length) : list.length;
     const changed = [];
     for (let index = start; index < end; index++) {
@@ -1364,6 +1398,7 @@ function prepareCaptcha(challenge) {
           setUiText($('captchaStatus'), 'Weryfikacja wygasła. Rozwiąż ją ponownie.',
             'Verification expired. Complete it again.');
           $('loginButton').disabled = true;
+          setUiText($('loginButton'), 'Sprawdzam zabezpieczenie…', 'Verifying…');
           startWaitTimer();
           try { window.turnstile.reset(turnstileWidgetId); } catch {}
         },
@@ -1451,7 +1486,7 @@ function appMenuNavigationItems(menu) {
 }
 function handleAppMenuKeydown(event) {
   const container = $('appMenuContainer'), menu = $('appMenu'), toggle = $('appMenuToggle');
-  if (!container || !menu || !toggle) return false;
+  if (!container || !menu || !toggle || privacySuspended || $('appShell')?.hidden) return false;
   const target = document.activeElement;
   if (event.key === 'Escape' && !menu.hidden) {
     event.preventDefault();
@@ -1466,7 +1501,7 @@ function handleAppMenuKeydown(event) {
     return true;
   }
   if (!menu.hidden && menu.contains(target) && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-    if (target?.closest?.('input, select, textarea')) return false;
+    if (target?.closest?.('input, select, textarea, .theme-menu-settings')) return false;
     const items = appMenuNavigationItems(menu);
     if (!items.length) return false;
     event.preventDefault();
@@ -1576,7 +1611,7 @@ function clearPrivateData() {
   $('gameTitleSuggestions').replaceChildren();
   updateCustomFilters([]);
   searchFramePending = false;
-  $('platformFilter').innerHTML = `<option value="">${uiText('Wszystkie konsole', 'All platforms')}</option>`;
+  $('platformFilter').innerHTML = `<option value="">${uiText('Wszystkie konsole', 'All consoles')}</option>`;
   ['search', 'platformFilter', 'editionFilter', 'statusFilter'].forEach(id => { $(id).value = ''; });
   $('sort').value = 'newest';
   $('count').textContent = uiText('0 GIER', '0 GAMES');
@@ -1766,7 +1801,7 @@ async function acceptAuthenticated(initialGames, generation = sessionGeneration)
   $('authScreen').hidden = !privacySuspended;
   showLegacyArchiveControls(readLegacyArchive() !== null);
   armSessionTimers();
-  render();
+  if (!privacySuspended) render();
   loadCollectionTools();
   if (migrationNotice) notify(...migrationNotice);
 }
@@ -1795,8 +1830,14 @@ async function initializeSession(generation) {
     const initial = await requestInitialSession(generation);
     ensureCurrentSession(generation);
     if (freshLoginRequired || readStoredFlag(FRESH_LOGIN_REQUIRED_KEY)) {
-      lockUnexpectedSession();
-      return;
+      if (storageValue('localStorage', FRESH_LOGIN_REQUIRED_KEY) !== '1'
+          && validLogoutId(browserLoginId()) && sessionPolicy?.logoutId === browserLoginId()) {
+        freshLoginRequired = false;
+        setStorageValue('sessionStorage', FRESH_LOGIN_REQUIRED_KEY, null);
+      } else {
+        lockUnexpectedSession();
+        return;
+      }
     }
     await acceptAuthenticated(initial.games, generation);
   } catch (error) {
@@ -1830,6 +1871,7 @@ async function submitLogin(event) {
   setUiText($('authMessage'), '');
   setUiText($('captchaStatus'), 'Trwa automatyczna weryfikacja zabezpieczenia…', 'Running automatic verification…');
   let requestSent = false;
+  let captchaReset = false;
   try {
     if (!captchaChallenge) {
       throw uiError('Odśwież stronę, aby uruchomić automatyczną weryfikację.', 'Reload the page to start automatic verification.');
@@ -1872,8 +1914,10 @@ async function submitLogin(event) {
   } catch (error) {
     if (ignoredSessionError(error) || generation !== sessionGeneration || logoutPending) return;
     showAuthenticatedError(...uiErrorText(error));
-    if (error.payload?.captcha) prepareCaptcha(error.payload.captcha);
-    else {
+    if (error.payload?.captcha) {
+      captchaReset = true;
+      prepareCaptcha(error.payload.captcha);
+    } else {
       setUiText($('captchaStatus'),
         requestSent ? 'Weryfikacja została zużyta. Uruchom ją ponownie, aby spróbować zalogować się jeszcze raz.'
           : 'Automatyczna weryfikacja nie powiodła się. Uruchom ją ponownie.',
@@ -1884,7 +1928,7 @@ async function submitLogin(event) {
   } finally {
     if (generation === sessionGeneration) {
       clearLoginPassword();
-      if (!logoutPending) {
+      if (!logoutPending && !captchaReset) {
         $('loginButton').disabled = !captchaSolution;
         setUiText($('loginButton'), 'Zaloguj się', 'Sign in');
       }
@@ -1903,6 +1947,12 @@ $('retryConnection').onclick = () => {
 $('logoutBtn').onclick = () => performLogout();
 // Propagate logout locks to other tabs that share the same session cookie.
 addEventListener('storage', event => {
+  if (event.key === FRESH_LOGIN_REQUIRED_KEY && event.newValue === null
+      && storageValue('localStorage', FRESH_LOGIN_REQUIRED_KEY) !== '1') {
+    freshLoginRequired = false;
+    setStorageValue('sessionStorage', FRESH_LOGIN_REQUIRED_KEY, null);
+    return;
+  }
   if (event.newValue !== '1' || (event.storageArea && storageValue('localStorage', event.key) !== '1')) return;
   if (event.key === FRESH_LOGIN_REQUIRED_KEY) freshLoginRequired = true;
   if (event.key === PENDING_LOGOUT_KEY && !logoutPending) performLogout(true);
@@ -1934,7 +1984,7 @@ function possibleManualDuplicate(titleInput, selection) {
   return games.some(game => game.id !== gameDraft?.id && normalizedDuplicateTitle(game.title) === title);
 }
 function loadManualDuplicateMatcher() {
-  manualDuplicateModule ??= import('./duplicate-candidates.mjs?v=20261216-audit').then(module => {
+  manualDuplicateModule ??= import('./duplicate-candidates.mjs?v=20261223-audit-fixes').then(module => {
     manualDuplicateMatcher = module.exactDuplicateKey;
   }).catch(error => {
     manualDuplicateModule = null;
@@ -2038,6 +2088,9 @@ function resolveEditConflict(keepEdits) {
   }
   setUiText($('modalTitle'), latest ? 'Edytuj grę' : 'Dodaj grę do kolekcji',
     latest ? 'Edit game' : 'Add a game to your collection');
+  setUiText($('modalBackdrop').querySelector('.modal-sub'),
+    latest ? 'Uzupełnij szczegóły swojego egzemplarza.' : 'Nowy tytuł, kolejny zapis w Twojej bibliotece.',
+    latest ? 'Update the details of your copy.' : 'Add another title to your library.');
   $('title').setCustomValidity('');
   $('coverUrl').setCustomValidity('');
   updateCoverSearchLinks();
@@ -2059,6 +2112,12 @@ function requestCloseModal() {
 function updateOrdinaryModalState() {
   $('appShell').inert = Boolean(gameDraft || pendingDeleteConfirmation);
 }
+function hasOpenToolDialog() {
+  return ['aiImportBackdrop', 'duplicatesBackdrop'].some(id => {
+    const node = $(id);
+    return Boolean(node && !node.hidden && node.classList.contains('open'));
+  });
+}
 function restoreCollectionFocus(target) {
   if (!logoutPending && !$('appShell').hidden) {
     const focusTarget = target?.isConnected && target !== document.body ? target : $('addBtn');
@@ -2068,7 +2127,7 @@ function restoreCollectionFocus(target) {
 // Rendering a saved game replaces its button. Resolve a fresh target by ID
 // instead of focusing a detached node or leaving focus on the document body.
 function restoreGameFocus(id, action = 'edit') {
-  if (gameDraft || pendingDeleteConfirmation || privacySuspended || $('appShell').inert) return;
+  if (gameDraft || pendingDeleteConfirmation || privacySuspended || $('appShell').inert || hasOpenToolDialog()) return;
   const buttons = [...$('grid').querySelectorAll(`[data-game-action="${action}"]`)];
   restoreCollectionFocus(buttons.find(button => button.dataset.gameId === id) || buttons[0]);
 }
@@ -2102,6 +2161,7 @@ function openModal(game) {
   gameDraft = draft;
   updateOrdinaryModalState();
   updateCoverSearchLinks();
+  $('modalBackdrop').hidden = false;
   $('modalBackdrop').classList.add('open');
   $('gameForm').querySelector('.form-grid').scrollTop = 0;
   updateCoverPreview(true);
@@ -2138,6 +2198,7 @@ function resolveDeleteConfirmation(confirmed) {
   const pending = pendingDeleteConfirmation;
   pendingDeleteConfirmation = null;
   $('deleteModalBackdrop').classList.remove('open');
+  $('deleteModalBackdrop').hidden = true;
   setUiText($('deleteGameName'), '');
   setUiText($('deleteGamePlatforms'), '');
   showDeleteConfirmationMode();
@@ -2164,6 +2225,7 @@ function confirmGameDeletion(game, { count, hidden, titles, focusTarget = docume
   showDeleteConfirmationMode(count, hidden, titles);
   const promise = new Promise(resolve => { pendingDeleteConfirmation = { resolve, focusTarget }; });
   updateOrdinaryModalState();
+  $('deleteModalBackdrop').hidden = false;
   $('deleteModalBackdrop').classList.add('open');
   $('deleteCancelButton').focus();
   return promise;
@@ -2174,6 +2236,7 @@ function closeModal() {
   clearEditConflict();
   showManualDuplicate(null);
   $('modalBackdrop').classList.remove('open');
+  $('modalBackdrop').hidden = true;
   setAiCoverSearchVisible(false);
   clearCoverPreview();
   setDraftOption('edition');
@@ -2315,8 +2378,9 @@ $('deleteConfirmButton').onclick = () => resolveDeleteConfirmation(true);
 $('deleteModalBackdrop').onclick = event => { if (event.target === $('deleteModalBackdrop')) resolveDeleteConfirmation(false); };
 document.addEventListener('keydown', event => {
   if (handleAppMenuKeydown(event)) return;
+  if (privacySuspended) return;
   const dialog = pendingDeleteConfirmation ? $('deleteModalBackdrop') : gameDraft ? $('modalBackdrop') : null;
-  if (!dialog) return;
+  if (!dialog || dialog.hidden) return;
   if (event.key === 'Escape') {
     event.preventDefault();
     if (pendingDeleteConfirmation) resolveDeleteConfirmation(false);
@@ -2324,7 +2388,7 @@ document.addEventListener('keydown', event => {
   } else if (event.key === 'Tab') {
     const controls = [...dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
       .filter(control => !control.disabled && control.type !== 'hidden' && control.tabIndex >= 0 &&
-        !control.closest('[hidden], fieldset[disabled]'));
+        !control.closest('[hidden], fieldset[disabled], [inert]'));
     const active = document.activeElement;
     if (!controls.length) return;
     const first = controls[0], last = controls[controls.length - 1];
@@ -2485,6 +2549,10 @@ function initializeUiLanguage() {
       document.documentElement?.setAttribute('lang', language);
       for (const selector of controls) selector.value = language;
       for (const [node, fields] of uiBindings) {
+        if (node.isConnected === false) {
+          uiBindings.delete(node);
+          continue;
+        }
         for (const [field, [polish, english]] of fields) applyUiText(node, field, uiText(polish, english));
       }
       if (gameFormPresentationAvailable) {
@@ -2589,16 +2657,18 @@ function initializeDuplicates() {
 
 // The optional controllers are needed only after sign-in. Keep the buttons
 // retryable if one script fails, without affecting the ordinary collection.
-function loadCollectionTool(id, factory, initializeTool) {
+function loadCollectionTool(id, factory, initializeTool, openAfterLoad = false) {
   const button = $(id);
   if (!button) return;
   if (window[factory] || !button.dataset.moduleSrc) {
+    button.onclick = null;
     initializeTool();
+    if (openAfterLoad && window[factory] && privateViewUsable()) button.click();
     return;
   }
   if (button.getAttribute('aria-busy') === 'true') return;
   const script = document.createElement('script');
-  const retry = () => { if (privateViewUsable()) loadCollectionTool(id, factory, initializeTool); };
+  const retry = () => { if (privateViewUsable()) loadCollectionTool(id, factory, initializeTool, true); };
   const finish = loaded => {
     clearTimeout(timeout);
     script.onload = null;
@@ -2608,12 +2678,13 @@ function loadCollectionTool(id, factory, initializeTool) {
     if (loaded && window[factory]) {
       button.onclick = null;
       initializeTool();
+      if (openAfterLoad && authenticated && !logoutPending && !privacySuspended) button.click();
     } else {
       script.remove();
       button.onclick = retry;
-      if (privateViewUsable()) {
-        notify('Nie udało się wczytać narzędzia AI. Kliknij przycisk, aby spróbować ponownie.',
-          'Could not load the AI tool. Click its button to try again.');
+      if (authenticated && !logoutPending && !privacySuspended) {
+        notify('Nie udało się wczytać narzędzia. Kliknij przycisk, aby spróbować ponownie.',
+          'Could not load the tool. Click its button to try again.');
       }
     }
   };

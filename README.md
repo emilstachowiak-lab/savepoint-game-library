@@ -64,7 +64,7 @@ In the local file, set `database_name` and `database_id` to the database created
 npx wrangler@4 d1 migrations apply DB --remote --config wrangler.cleanup.local.jsonc
 ```
 
-In your Pages project, set the **Production** Functions compatibility date to `2025-11-25` or newer. Open **Settings → Bindings** for **Production** and add both bindings. Keep public access disabled on the R2 bucket. [Pages Functions bindings](https://developers.cloudflare.com/pages/functions/bindings/)
+In your Pages project, set the **Production** Functions compatibility date to `2026-12-22` or newer. Open **Settings → Bindings** for **Production** and add both bindings. Keep public access disabled on the R2 bucket. [Pages Functions bindings](https://developers.cloudflare.com/pages/functions/bindings/)
 
 | Binding name | Type | Resource |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ Copy the example variables and generate credentials. Put the username, salt, and
 install -m 600 .dev.vars.example .dev.vars
 node scripts/password.mjs
 npx wrangler@4 d1 migrations apply DB --local --config wrangler.cleanup.jsonc
-npx wrangler@4 pages dev public --port 8788 --compatibility-date 2025-11-25 --d1 DB=00000000-0000-0000-0000-000000000000 --r2 COVERS=savepoint-covers
+npx wrangler@4 pages dev public --port 8788 --compatibility-date 2026-12-22 --d1 DB=00000000-0000-0000-0000-000000000000 --r2 COVERS=savepoint-covers
 ```
 
 For the local smoke test, use an empty local database and leave `AI_ENABLED=false`. Set `SAVEPOINT_TEST_USERNAME` and `SAVEPOINT_TEST_PASSWORD` in your shell to the local account credentials, then run `node tests/wrangler-smoke.mjs http://127.0.0.1:8788`.

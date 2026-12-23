@@ -39,7 +39,7 @@
   // yields between pages so the dialog can still process a close request.
   async function createScanner(games, groupExact) {
     const input = games.map(({ id, revision, title, platform }) => ({ id, revision, title, platform }));
-    const source = './duplicate-candidates.mjs?v=20261216-audit';
+    const source = './duplicate-candidates.mjs?v=20261223-audit-fixes';
     let worker;
     if (typeof Worker === 'function') {
       try { worker = new Worker(new URL(source, document.baseURI), { type: 'module' }); } catch {}
@@ -74,7 +74,8 @@
     };
     worker.onerror = close;
     worker.onmessageerror = close;
-    worker.postMessage({ games: input, groupExact });
+    try { worker.postMessage({ games: input, groupExact }); }
+    catch { close(); }
     return {
       next(position) {
         return new Promise((resolve, reject) => {
@@ -93,9 +94,11 @@
   function create(options) {
     const { button, backdrop } = options;
     if (!button || !backdrop) return null;
+    const collection = button.closest?.('#appShell') ?? null;
 
     let opened = null;
     let pendingWrite = false;
+    let previousInert = null;
     const language = () => options.getLanguage() === 'en' ? 'en' : 'pl';
     const text = (polish, english) => language() === 'en' ? english : polish;
     const current = view => opened === view && options.isCurrent(view.generation);
@@ -148,12 +151,12 @@
     function updateControls(view) {
       const busy = Boolean(view.scan || pendingWrite);
       view.scanButton.disabled = busy;
-      view.allPairs.disabled = busy || view.resume;
+      view.allPairs.disabled = busy || view.completedPages > 0;
       view.scanButton.textContent = view.paused
         ? text('Sprawdź kolejne pary', 'Check the next pairs')
         : view.resume ? text('Wznów sprawdzanie', 'Resume scan')
         : text('Sprawdź powtórzenia', 'Check for duplicates');
-      view.limit.hidden = !view.resume || view.paused;
+      view.limit.hidden = !(view.resume && view.completedPages > 0) || view.paused;
       view.results.setAttribute('aria-busy', String(busy));
       for (const panel of view.panels) updatePanelControls(panel, busy);
     }
@@ -470,7 +473,7 @@
           if (!current(view)) return;
         } else {
           if (view.local && !view.local.page) { view.local.scanner.close(); view.local = null; }
-          view.resume = true;
+          view.resume = view.completedPages > 0 || Boolean(view.local?.page) || Boolean(view.cursor);
         }
         showError(view, error, 'Nie udało się sprawdzić powtórzeń.', 'Could not check for duplicates.', view.completedPages > 0);
       } finally {
@@ -510,7 +513,13 @@
         status(view, 'Zapamiętano, że to różne gry.', 'Saved as different games.');
         view.notice.focus();
       } catch (error) {
-        if (!current(view)) return;
+        if (!current(view)) {
+          if (options.isCurrent(view.generation) && !error?.staleSession && !error?.sessionExpired) {
+            const translated = error?.payload?.error || error?.englishMessage ? options.errorText?.(error) : null;
+            options.notify?.(translated?.[0] || 'Nie udało się zapisać decyzji.', translated?.[1] || 'Could not save your decision.');
+          }
+          return;
+        }
         if (error?.status === 409) {
           removePanel(panel);
           view.panels = view.panels.filter(item => item !== panel);
@@ -519,7 +528,13 @@
         view.notice.focus();
       } finally {
         pendingWrite = false;
-        if (opened && current(opened)) updateControls(opened);
+        if (opened && current(opened)) {
+          if (opened.status?.polish === 'Trwa zapisywanie poprzedniej zmiany…') {
+            opened.status = null;
+            updateStatus(opened);
+          }
+          updateControls(opened);
+        }
       }
     }
 
@@ -572,7 +587,22 @@
             refreshed = true;
           } catch { /* Keep the original error if the refresh also fails. */ }
         }
-        if (!current(view)) return;
+        if (!current(view)) {
+          if (!error?.staleSession && !error?.sessionExpired) {
+            if (uncertain && refreshed) {
+              options.notify?.('Odświeżono kolekcję po przerwanym zapisie. Sprawdź, które wpisy pozostały.',
+                'The collection was refreshed after the interrupted save. Check which entries remain.');
+            } else if (uncertain) {
+              options.notify?.('Nie udało się potwierdzić zapisu. Sprawdź kolekcję przed ponowieniem zmiany.',
+                'The save could not be confirmed. Check the collection before retrying the change.');
+            } else {
+              const translated = error?.payload?.error || error?.englishMessage ? options.errorText?.(error) : null;
+              options.notify?.(translated?.[0] || 'Nie udało się zapisać zmiany. Sprawdź kolekcję ponownie.',
+                translated?.[1] || 'Could not save the change. Check the collection again.');
+            }
+          }
+          return;
+        }
         if (uncertain || error?.status === 409) {
           resetScan(view);
           view.panels = view.panels.filter(item => {
@@ -593,13 +623,20 @@
         view.notice.focus();
       } finally {
         pendingWrite = false;
-        if (opened && current(opened)) updateControls(opened);
+        if (opened && current(opened)) {
+          if (opened.status?.polish === 'Trwa zapisywanie poprzedniej zmiany…') {
+            opened.status = null;
+            updateStatus(opened);
+          }
+          updateControls(opened);
+        }
       }
     }
 
     function build(view) {
       const labelNode = (...args) => label(view.bindings, ...args);
       const dialog = element(backdrop, 'section', 'modal duplicates-modal');
+      dialog.tabIndex = -1;
       dialog.setAttribute('role', 'dialog');
       dialog.setAttribute('aria-modal', 'true');
       dialog.setAttribute('aria-labelledby', 'duplicatesTitle');
@@ -621,6 +658,11 @@
       view.allPairs = element(mode, 'input');
       view.allPairs.type = 'checkbox';
       view.allPairs.id = 'duplicatesAllPairs';
+      view.allPairs.addEventListener('change', () => {
+        if (!current(view) || view.scan || pendingWrite || view.completedPages > 0) return;
+        resetScan(view);
+        updateControls(view);
+      });
       labelNode(element(mode, 'span'),
         'Porównaj każdy egzemplarz z każdym. Domyślnie jeden wpis reprezentuje grupę identycznych tytułów i platform.',
         'Compare every copy with every other copy. By default one entry represents each group of identical titles and platforms.');
@@ -654,9 +696,16 @@
       opened = { generation, bindings: [], panels: [], scan: null, status: null, cursor: null, nextPanel: 0,
         completedPages: 0, resume: false };
       build(opened);
+      if (pendingWrite) {
+        status(opened, 'Trwa zapisywanie poprzedniej zmiany…', 'Saving the previous change…');
+      }
       backdrop.hidden = false;
       backdrop.classList.add('open');
-      opened.scanButton.focus();
+      if (collection) {
+        previousInert = collection.inert === true;
+        collection.inert = true;
+      }
+      (opened.scanButton.disabled ? opened.dialog : opened.scanButton).focus();
     }
 
     function close(restoreFocus = true) {
@@ -669,6 +718,8 @@
       backdrop.classList.remove('open');
       backdrop.hidden = true;
       backdrop.replaceChildren();
+      if (collection && previousInert !== null) collection.inert = previousInert;
+      previousInert = null;
       if (restoreFocus && button.isConnected) button.focus();
     }
 
@@ -689,10 +740,15 @@
       if (!opened || backdrop.hidden) return;
       if (event.key === 'Escape') { event.preventDefault(); close(); return; }
       if (event.key !== 'Tab') return;
-      const controls = [...opened.dialog.querySelectorAll('button, input')]
-        .filter(node => node.tabIndex !== -1 && !node.disabled && !node.closest('[hidden]'));
+      const controls = [...opened.dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')]
+        .filter(node => node.tabIndex >= 0 && !node.disabled && !node.closest('[hidden], fieldset[disabled], [inert]'));
+      if (!controls.length) {
+        event.preventDefault();
+        opened.dialog.focus();
+        return;
+      }
       const active = document.activeElement;
-      const outside = !opened.dialog.contains(active);
+      const outside = !controls.includes(active);
       if (event.shiftKey && (outside || active === controls[0])) {
         event.preventDefault();
         controls.at(-1)?.focus();

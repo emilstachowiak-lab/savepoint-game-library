@@ -232,8 +232,13 @@ export function createCandidateScan(games, maxPairs = MAX_PAIRS_PER_PAGE, { grou
   const all = games.map(profile);
   const byExactKey = all.filter(item => item.exact)
     .sort((a, b) => compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
-  const profiles = all.filter(item => item.compact)
+  const sortedProfiles = all.filter(item => item.compact)
     .sort((a, b) => compare(a.compact, b.compact) || compare(a.exact, b.exact) || compare(a.game.id, b.game.id));
+  // In grouped mode each exact-duplicate group sends one representative into
+  // the fuzzy phases, avoiding O(n*m) cross-group pairs.
+  const profiles = groupExact
+    ? sortedProfiles.filter((item, index) => !item.exact || index === 0 || sortedProfiles[index - 1].exact !== item.exact)
+    : sortedProfiles;
   const hasFuzzyCandidates = profiles.length > 1 && (!profiles[0].exact
     || profiles.some(item => item.exact !== profiles[0].exact));
   const pairLimit = Number.isSafeInteger(maxPairs)

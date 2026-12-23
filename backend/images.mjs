@@ -68,15 +68,11 @@ export function imageInfo(bytes) {
     const length = view.getUint32(0);
     if (length < 16 || length > 128 || length > bytes.length) return null;
     let avif = tag(bytes, 8, 'avif') || tag(bytes, 8, 'avis');
-    for (let i = 16; i < length && !avif; i += 4) avif = tag(bytes, i, 'avif') || tag(bytes, i, 'avis');
+    for (let i = 16; i + 4 <= length && !avif; i += 4) avif = tag(bytes, i, 'avif') || tag(bytes, i, 'avis');
     if (avif) {
       type = 'image/avif';
-      for (let i = length + 4; i + 16 <= bytes.length; i++) {
-        if (bytes[i] !== 105 || !tag(bytes, i, 'ispe') || view.getUint32(i - 4) < 20) continue;
-        width = view.getUint32(i + 8);
-        height = view.getUint32(i + 12);
-        break;
-      }
+      const dimensions = avifInfo(view, length, bytes.length);
+      if (dimensions) ({ width, height } = dimensions);
     }
   }
   return type && width > 0 && height > 0 ? { type, width, height } : null;
@@ -217,46 +213,168 @@ function webpFrames(view, offset, end, width, height, animation = true) {
   return offset === end && (frames > 0 ? !pictures : pictures === 1);
 }
 
-// Follow only the expected AVIF nesting path (meta → iprp → ipco → ispe).
-// This bounds recursion and keeps each child box inside its parent.
+function readBoxHeader(view, offset, end) {
+  if (offset + 8 > end) return null;
+  const type = view.getUint32(offset + 4);
+  let size = view.getUint32(offset);
+  let header = 8;
+  if (size === 1) {
+    header = 16;
+    if (offset + header > end) return null;
+    const wide = view.getBigUint64(offset + 8);
+    if (wide > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    size = Number(wide);
+  } else if (size === 0) size = end - offset;
+  if (size < header || size > end - offset) return null;
+  return { type, size, header, end: offset + size };
+}
+
+function avifSampleTable(view, offset, end) {
+  let width = 0;
+  let height = 0;
+  let samples = 0;
+  let hasVisual = false;
+  let hasSizes = false;
+  while (offset + 8 <= end) {
+    const box = readBoxHeader(view, offset, end);
+    if (!box) return null;
+    if (box.type === 0x73747364) { // stsd
+      if (box.size < box.header + 8) return null;
+      const entries = view.getUint32(offset + box.header + 4);
+      let entryOffset = offset + box.header + 8;
+      for (let index = 0; index < entries; index++) {
+        const entry = readBoxHeader(view, entryOffset, box.end);
+        if (!entry) return null;
+        if (entry.type === 0x61763031) { // av01
+          if (entry.size < entry.header + 78) return null;
+          const entryWidth = view.getUint16(entryOffset + entry.header + 24);
+          const entryHeight = view.getUint16(entryOffset + entry.header + 26);
+          if (!boundedDimensions(entryWidth, entryHeight)) return null;
+          hasVisual = true;
+          width = Math.max(width, entryWidth);
+          height = Math.max(height, entryHeight);
+        }
+        entryOffset = entry.end;
+      }
+      if (entryOffset !== box.end) return null;
+    } else if (box.type === 0x7374737a) { // stsz
+      if (box.size < box.header + 12) return null;
+      samples = view.getUint32(offset + box.header + 8);
+      hasSizes = true;
+    }
+    offset = box.end;
+  }
+  if (offset !== end) return null;
+  if (!hasVisual) return { hasVisual: false, width: 0, height: 0, samples: 0 };
+  if (!hasSizes || samples < 1 || samples > maxFrames || samples * width * height > maxAnimatedPixels) return null;
+  return { hasVisual: true, width, height, samples };
+}
+
+function avifContainer(view, offset, end, path) {
+  let found = null;
+  while (offset + 8 <= end) {
+    const box = readBoxHeader(view, offset, end);
+    if (!box) return null;
+    if (box.type === path[0]) {
+      const inner = path.length === 1
+        ? avifSampleTable(view, offset + box.header, box.end)
+        : avifContainer(view, offset + box.header, box.end, path.slice(1));
+      if (!inner) return null;
+      if (inner.hasVisual) {
+        if (found) return null;
+        found = inner;
+      }
+    }
+    offset = box.end;
+  }
+  return offset === end ? (found ?? { hasVisual: false, width: 0, height: 0, samples: 0 }) : null;
+}
+
+function avifMovie(view, offset, end) {
+  let frames = 0;
+  let pixels = 0;
+  let dimensions = null;
+  while (offset + 8 <= end) {
+    const box = readBoxHeader(view, offset, end);
+    if (!box) return null;
+    if (box.type === 0x7472616b) { // trak
+      const track = avifContainer(view, offset + box.header, box.end, [0x6d646961, 0x6d696e66, 0x7374626c]);
+      if (!track) return null;
+      if (track.hasVisual) {
+        frames += track.samples;
+        pixels += track.samples * track.width * track.height;
+        if (frames > maxFrames || pixels > maxAnimatedPixels) return null;
+        dimensions ??= { width: track.width, height: track.height };
+      }
+    }
+    offset = box.end;
+  }
+  return offset === end && dimensions ? { dimensions } : null;
+}
+
+// Follow only the expected AVIF nesting paths (meta → iprp → ipco → ispe and
+// moov → trak → mdia → minf → stbl → stsd/stsz). This bounds recursion and
+// keeps each child box inside its parent.
 function avifBoxes(view, offset, end, scope = 'root') {
   let metadata = false;
   let data = false;
   let properties = false;
   let dimensions = false;
+  let firstDimensions = null;
   while (offset + 8 <= end) {
-    const type = view.getUint32(offset + 4);
-    let size = view.getUint32(offset);
-    let header = 8;
-    if (size === 1) {
-      header = 16;
-      if (offset + header > end) return null;
-      size = Number(view.getBigUint64(offset + 8));
-    } else if (size === 0) size = end - offset;
-    if (size < header || size > end - offset) return null;
-    if (scope === 'root' && type === 0x6d657461) { // meta
-      const inner = avifBoxes(view, offset + header + 4, offset + size, 'metadata');
+    const box = readBoxHeader(view, offset, end);
+    if (!box) return null;
+    const { type, size, header } = box;
+    if (scope === 'root' && type === 0x6d657461) { // meta (FullBox)
+      if (size < header + 4) return null;
+      const inner = avifBoxes(view, offset + header + 4, box.end, 'metadata');
       if (!inner) return null;
       metadata = true;
       data ||= inner.data;
       properties ||= inner.properties;
       dimensions ||= inner.dimensions;
+      firstDimensions ??= inner.firstDimensions;
     } else if ((scope === 'metadata' && type === 0x69707270) || (scope === 'properties' && type === 0x6970636f)) { // iprp / ipco
-      const inner = avifBoxes(view, offset + header, offset + size, scope === 'metadata' ? 'properties' : 'dimensions');
+      const inner = avifBoxes(view, offset + header, box.end, scope === 'metadata' ? 'properties' : 'dimensions');
       if (!inner) return null;
       properties = true;
       dimensions ||= inner.dimensions;
-    } else if (scope === 'dimensions' && type === 0x69737065) { // ispe
-      if (size !== header + 12 || !boundedDimensions(view.getUint32(offset + header + 4), view.getUint32(offset + header + 8))) {
-        return null;
-      }
+      firstDimensions ??= inner.firstDimensions;
+    } else if (scope === 'dimensions' && type === 0x69737065) { // ispe (FullBox)
+      if (size !== header + 12) return null;
+      const width = view.getUint32(offset + header + 4);
+      const height = view.getUint32(offset + header + 8);
+      if (!boundedDimensions(width, height)) return null;
       dimensions = true;
+      firstDimensions ??= { width, height };
+    } else if (scope === 'root' && type === 0x6d6f6f76) { // moov
+      const movie = avifMovie(view, offset + header, box.end);
+      if (!movie) return null;
+      metadata = true;
+      dimensions = true;
+      firstDimensions ??= movie.dimensions;
     }
-    if (scope === 'root' && type === 0x6d6f6f76 && size > header) metadata = true; // moov
     if (((scope === 'root' && type === 0x6d646174) || (scope === 'metadata' && type === 0x69646174)) && size > header) data = true;
-    offset += size;
+    offset = box.end;
   }
-  return offset === end ? { metadata, data, properties, dimensions } : null;
+  return offset === end ? { metadata, data, properties, dimensions, firstDimensions } : null;
+}
+
+function avifInfo(view, offset, end) {
+  while (offset + 8 <= end) {
+    const box = readBoxHeader(view, offset, end);
+    if (!box) return null;
+    if (box.type === 0x6d657461) {
+      if (box.size < box.header + 4) return null;
+      const inner = avifBoxes(view, offset + box.header + 4, box.end, 'metadata');
+      if (inner?.firstDimensions) return inner.firstDimensions;
+    } else if (box.type === 0x6d6f6f76) {
+      const movie = avifMovie(view, offset + box.header, box.end);
+      if (movie?.dimensions) return movie.dimensions;
+    }
+    offset = box.end;
+  }
+  return null;
 }
 
 // Bound both the stored bytes and the decoded canvas. Check complete container
@@ -271,10 +389,14 @@ export function validatedCoverInfo(bytes) {
     case 'image/jpeg': complete = completeJpeg(bytes, view); break;
     case 'image/png': complete = completePng(bytes, view, info); break;
     case 'image/gif': complete = completeGif(bytes, view, info); break;
-    case 'image/webp': complete = webpFrames(view, 12, view.getUint32(4, true) + 8, info.width, info.height); break;
+    case 'image/webp': {
+      const riffEnd = view.getUint32(4, true) + 8;
+      complete = riffEnd === bytes.length && webpFrames(view, 12, riffEnd, info.width, info.height);
+      break;
+    }
     case 'image/avif': {
       const boxes = avifBoxes(view, 0, bytes.length);
-      complete = boxes?.metadata && boxes.data && (!boxes.properties || boxes.dimensions);
+      complete = Boolean(boxes?.metadata && boxes.data && boxes.dimensions);
       break;
     }
   }

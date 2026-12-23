@@ -197,7 +197,7 @@ html[data-theme="luna"] .toolbar {
   background: var(--luna-toolbar);
 }
 
-html[data-theme="luna"] :is(.toolbar input, .toolbar select, .field input, .field select, .auth-field input, .auth-language select) {
+html[data-theme="luna"] :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input, .auth-language select) {
   border-color: #788fb1;
   border-top-color: #6d83a6;
   border-radius: 3px;
@@ -212,7 +212,7 @@ html[data-theme="luna"] :is(.toolbar select option, .field select option) {
   color: var(--text);
 }
 
-html[data-theme="luna"] :is(.toolbar input, .toolbar select, .field input, .field select, .auth-field input):focus {
+html[data-theme="luna"] :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input):focus {
   border-color: #1d5db3;
   box-shadow: 0 0 0 1px #b4cff0, inset 0 1px 2px #122b3c1c;
 }
@@ -390,7 +390,7 @@ html[data-theme="luna"] .auth-brand-wave:nth-child(2) {
   background: linear-gradient(#78bc35, #2e7e32);
 }
 
-html[data-theme="luna"] :is(.auth-brand-title, .auth-brand h2) {
+html[data-theme="luna"] :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline) {
   color: #fff;
   font-weight: bold;
   text-shadow: 1px 1px #16427f;
@@ -571,7 +571,7 @@ html[data-theme="luna"] .session-warning {
 /* The reef's black water becomes blue through screen blending. The image stays
    self-contained and the brighter coral detail remains visible. */
 html[data-theme="luna"] #xmbBackground {
-  visibility: hidden;
+  display: none;
 }
 
 html[data-theme="3d"] #threeDBackground[data-scene="aquarium"],
