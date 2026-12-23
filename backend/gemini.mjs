@@ -7,15 +7,20 @@ export const platforms = ['', 'Xbox', 'Xbox 360', 'Xbox One', 'Xbox Series', 'Pl
   'Master System', 'Mega Drive / Genesis', 'Game Gear', 'Sega CD / Mega-CD', '32X', 'Sega Saturn',
   'Dreamcast', 'Sega Pico', 'PC', 'Inna'];
 const model = 'gemini-3.5-flash-lite';
+const configuredModel = env => {
+  const value = typeof env.GEMINI_MODEL === 'string' ? env.GEMINI_MODEL.trim() : '';
+  return value || model;
+};
 export const enabled = env => env.AI_ENABLED === 'true' && /^[^\x00-\x20\x7f]{20,1024}$/.test(env.GEMINI_API_KEY ?? '')
-  && /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[0-9]+(?:-[a-z0-9]+)*)*$/.test(env.GEMINI_MODEL ?? model);
+  && /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[0-9]+(?:-[a-z0-9]+)*)*$/.test(configuredModel(env));
 
 // Each operation has a shared hourly quota across sessions. Reserve a slot
 // atomically before generation so provider retries use the same slot.
 export async function admit(db, env, budget) {
   const time = now();
   const hour = time - time % 3600;
-  const preset = Number(env.AI_HOURLY_LIMIT ?? 20);
+  const rawLimit = typeof env.AI_HOURLY_LIMIT === 'string' ? env.AI_HOURLY_LIMIT.trim() : env.AI_HOURLY_LIMIT;
+  const preset = rawLimit === '' || rawLimit == null ? 20 : Number(rawLimit);
   const limit = Number.isInteger(preset) ? Math.max(1, Math.min(100, preset)) : 20;
   // A manual lookup also needs the shared artwork scorer. If that pool
   // is exhausted, reject both steps without charging the manual counter.
@@ -104,7 +109,7 @@ async function generate(env, instructions, parts, responseJsonSchema, { tokens, 
   // Backoff and every attempt share the original provider deadline.
   const deadline = Date.now() + timeout;
   const signal = AbortSignal.timeout(Math.max(1, timeout));
-  const modelName = env.GEMINI_MODEL ?? model;
+  const modelName = configuredModel(env);
   const level = reasoningLevel(modelName, thinking);
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent';
   const options = {

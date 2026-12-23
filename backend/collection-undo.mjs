@@ -21,7 +21,7 @@ export function makeUndo(db, session, { removed, survivor = null, expectedRevisi
 
 export async function previousDeleteUndo(db, session, id, revision) {
   const receipt = await sql(db, `SELECT token, expires FROM collection_undo WHERE owner = ?
-    AND removed_id = ? AND removed_revision = ? AND expires > ? AND applied = 0
+    AND removed_id = ? AND removed_revision = ? AND survivor IS NULL AND expires > ? AND applied = 0
     ORDER BY expires DESC LIMIT 1`, session.token, id, revision, now()).first();
   return receipt ? { token: receipt.token, expiresAt: receipt.expires } : undefined;
 }

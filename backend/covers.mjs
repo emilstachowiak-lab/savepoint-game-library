@@ -46,7 +46,7 @@ function target(value, local, allowed) {
     || value.split(/[/?#]/)[2]?.includes('@')
     || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(host)
     || /\.(?:localhost|local|internal|onion|test|invalid|example)$/.test(host)
-    || [local, 'emilstachowiak.helioho.st'].includes(host) || !allowed.has(host)) return null;
+    || host === local || !allowed.has(host)) return null;
   url.hash = '';
   return url;
 }
@@ -224,7 +224,10 @@ async function reserveSpace(db, bucket, increase, lease) {
   // before R2 writes keeps that uncertainty on the conservative side.
   const reserved = await sql(db, `UPDATE cover_usage SET bytes = bytes + ? WHERE id = 1 AND bytes + ? <= ?
     AND ${leaseActive} RETURNING bytes`, increase, increase, maxStore, lease, now()).first();
-  return Boolean(reserved);
+  if (reserved) return 'reserved';
+  const active = await sql(db, `SELECT 1 AS ok FROM cover_claims WHERE key = 'active' AND token = ? AND expires > ?`,
+    lease, now()).first();
+  return active ? 'quota' : 'busy';
 }
 
 export async function backupCover(db, bucket, id, local, configuredHosts = '', restore = null) {
@@ -283,7 +286,10 @@ export async function backupCover(db, bucket, id, local, configuredHosts = '', r
       return { backup: retryAfter ? { status: 'retry', retryAfter } : { status: 'unavailable' } };
     }
     const increase = image.bytes.length - (previous?.size ?? 0);
-    if (increase > 0 && !await reserveSpace(db, bucket, increase, token)) return { backup: { status: 'quota' } };
+    if (increase > 0) {
+      const reservation = await reserveSpace(db, bucket, increase, token);
+      if (reservation !== 'reserved') return { backup: { status: reservation } };
+    }
     if (!await saveVerifiedCover(bucket, key, image, previous)) return { backup: { status: 'busy' } };
     if (restore) await sql(db, 'DELETE FROM cover_claims WHERE key = ?', key).run();
     return { backup: { status: 'saved' } };

@@ -6,6 +6,7 @@
 /* Keep collection actions together in keyboard order on narrow screens. */
 .hero-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   justify-content: flex-end;
   gap: 8px;
@@ -262,5 +263,13 @@
   .ai-import-footer-buttons > button {
     flex: 1 1 130px;
     white-space: normal;
+  }
+}
+
+@media (pointer: coarse) {
+  .ai-import-field input,
+  .ai-import-field select {
+    min-height: 44px;
+    font-size: 16px;
   }
 }

@@ -123,7 +123,7 @@ html[data-theme="liquidglass"] :is(.footer, .form-actions) {
 html[data-theme="liquidglass"] .auth-brand {
   background: radial-gradient(ellipse at 0 0, #d9f1ff, transparent 80%), linear-gradient(140deg, #edf5ff, #fcf5ec);
 }
-html[data-theme="liquidglass"] .auth-brand h2 { color: #24344c; }
+html[data-theme="liquidglass"] :is(.auth-brand h2, .auth-brand-headline) { color: #24344c; }
 /* Opaque dialog, form and dropdown surfaces avoid blurred text behind fields. */
 html[data-theme="liquidglass"] :is(.modal, .app-menu) {
   background: #ffffff;
@@ -265,7 +265,7 @@ html[data-theme="flinux"] .game-title {
 html[data-theme="flinux"] :is(.platform-chip, .status, .selected-platform-chip) { border-radius: 5px; }
 html[data-theme="flinux"] .footer { background: #f0f0f2; box-shadow: none; }
 html[data-theme="flinux"] .auth-brand { background: linear-gradient(145deg, #dce8f6, #f2f3f8); }
-html[data-theme="flinux"] .auth-brand h2 { color: #333943; }
+html[data-theme="flinux"] :is(.auth-brand h2, .auth-brand-headline) { color: #333943; }
 html[data-theme="flinux"] .modal-head { background: #ebebed; box-shadow: none; }
 html[data-theme="flinux"] .modal-backdrop { background: #20242c4d; }
 html[data-theme="flinux"] :is(button, input, select, a):focus-visible {
@@ -367,7 +367,7 @@ html[data-theme="oldlinux"] .hero .eyebrow { color: #78532f; }
 html[data-theme="oldlinux"] .stats { background: #e6ded0; box-shadow: inset 0 1px 3px #735b3b1a, 0 1px #fffaf0; }
 html[data-theme="oldlinux"] .stat-value { color: #78532f; }
 html[data-theme="oldlinux"] .auth-brand { background: linear-gradient(145deg, #e5d3b6, #f1e6d6); color: #35271c; }
-html[data-theme="oldlinux"] :is(.auth-brand-title, .auth-brand h2) { color: #5f4125; }
+html[data-theme="oldlinux"] :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline) { color: #5f4125; }
 html[data-theme="oldlinux"] :is(.auth-brand-eyebrow, .auth-brand-description) { color: #67513b; }
 html[data-theme="oldlinux"] .status.ograna { background: #dce6cd; border-color: #a9bd92; color: #354725; }
 html[data-theme="oldlinux"] .status.w-trakcie { background: #f3e0b7; border-color: #cbb17b; color: #664515; }
@@ -447,7 +447,7 @@ html[data-theme="ulinux"] .stats { gap: 12px; border: 0; border-radius: 0; backg
 html[data-theme="ulinux"] .stat { border: 1px solid #cac4b8; border-radius: 3px; background: linear-gradient(#fffdf7, #ece8df); box-shadow: inset 0 1px #fffefa, 0 1px 2px #55473412; }
 html[data-theme="ulinux"] .stat-value { color: #9e3a1c; }
 html[data-theme="ulinux"] .auth-brand { background: linear-gradient(145deg, #4c2a43, #6c3b53 54%, #85432e); color: #fff4e8; }
-html[data-theme="ulinux"] :is(.auth-brand-title, .auth-brand h2) { color: #fff4e8; }
+html[data-theme="ulinux"] :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline) { color: #fff4e8; }
 html[data-theme="ulinux"] :is(.auth-brand-eyebrow, .auth-brand-description) { color: #f3d9c4; }
 html[data-theme="ulinux"] .status.ograna { background: #e1ead7; border-color: #b5c89e; color: #3c532a; }
 html[data-theme="ulinux"] .status.w-trakcie { background: #f3e6d5; border-color: #d8c2a2; color: #775029; }
@@ -575,16 +575,18 @@ html[data-theme="dos"] .topbar { padding-block: 16px; border-bottom: 1px solid #
 html[data-theme="dos"] .brand { color: #e9bd57; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700; }
 html[data-theme="dos"] :is(.brand em, .brand-mark) { color: #a4ada7; }
 html[data-theme="dos"] .hero h1 { color: #f5c962; font-size: 28px; line-height: 1.25; text-transform: uppercase; font-weight: 700; letter-spacing: .5px; text-shadow: none; }
-html[data-theme="dos"] :is(.auth-card h1, .auth-brand h2) { color: #f5c962; font-weight: 700; text-shadow: none; }
+html[data-theme="dos"] :is(.auth-card h1, .auth-brand h2, .auth-brand-headline) { color: #f5c962; font-weight: 700; text-shadow: none; }
 html[data-theme="dos"] .auth-brand { background: #111511; }
 html[data-theme="dos"] :is(.auth-brand-title, .auth-brand-eyebrow) { color: #e9bd57; }
 html[data-theme="dos"] :is(.auth-brand-description, .auth-intro, .auth-field label, .field-help, .platform-help, .cover-preview-status) { color: #b9c3b6; }
 html[data-theme="dos"] :is(.primary, .secondary, .danger, .app-menu-toggle, .icon-btn, .close, .platform-tab) { text-shadow: none; box-shadow: none; font-weight: 700; }
 html[data-theme="dos"] :is(.primary, .secondary, .danger, .app-menu-toggle) { text-transform: uppercase; font-size: 12px; }
-html[data-theme="dos"] :is(.primary, .auth-card .primary) { border: 3px double #101009; outline: 1px solid #e9bd57; outline-offset: 0; color: #101009; background: #e9bd57; }
+html[data-theme="dos"] :is(.primary, .auth-card .primary) { border: 3px double #101009; color: #101009; background: #e9bd57; }
+html[data-theme="dos"] :is(.primary, .auth-card .primary):not(:focus-visible) { outline: 1px solid #e9bd57; outline-offset: 0; }
 html[data-theme="dos"] :is(.primary, .auth-card .primary):hover:not(:disabled) { color: #101009; background: #f5cd77; }
 html[data-theme="dos"] :is(.danger, .auth-message) { color: #ff9e8c; }
 html[data-theme="dos"] .danger:hover:not(:disabled) { color: #ff9e8c; }
+html[data-theme="dos"] #connectionStatus[style*="border-color"] { border-color: #ad6b61 !important; color: #ff9e8c !important; }
 html[data-theme="dos"] :is(.toolbar input, .toolbar select, .field input:not([type="checkbox"]), .field select, .auth-field input, .appearance-picker select, .auth-language select) { background: #111511; color: #e6eddf; border-color: #929d91; color-scheme: dark; text-shadow: none; box-shadow: none; }
 html[data-theme="dos"] :is(.toolbar select option, .field select option, .appearance-picker select option, .auth-language select option) { background: #111511; color: #e6eddf; }
 html[data-theme="dos"] :is(.toolbar input, .field input, .auth-field input)::placeholder { color: #adb8a9; }

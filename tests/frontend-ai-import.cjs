@@ -592,7 +592,7 @@ async function main() {
       assert.equal(preview.status.getAttribute('aria-live'), 'polite');
     }
     for (const url of ['javascript:alert(1)', 'data:image/svg+xml,<svg onload=alert(1)>', 'file:///tmp/private.jpg',
-      '/private-cover.jpg', 'https://user:secret@invalid.example/cover.jpg', 'https://invalid.example/' + 'ą'.repeat(1050)]) {
+      '/private-cover.jpg', 'http://images.example.invalid/insecure.jpg', 'https://user:secret@invalid.example/cover.jpg', 'https://invalid.example/' + 'ą'.repeat(1050)]) {
       await test.editCover(0, url); assert.equal(test.images.length, 0, 'Invalid cover addresses must not start image work');
       assert.equal(test.preview(0).status.textContent, 'Wpisz poprawny adres okładki');
     }
@@ -613,11 +613,11 @@ async function main() {
     const first = test.images.at(-1);
     assert.equal(first.referrerPolicy, 'no-referrer'); assert.equal(first.decoding, 'async');
     assert.equal(test.preview(0).status.textContent, 'Wczytuję okładkę…');
-    await test.editCover(1, 'http://images.example.invalid/second.jpg', true);
+    await test.editCover(1, 'https://images.example.invalid/second.jpg', true);
     const second = test.images.at(-1); assert.notEqual(first, second);
     second.onload();
     assert.equal(test.preview(1).image.hidden, false); assert.equal(test.preview(1).placeholder.hidden, true);
-    assert.equal(test.remoteSource(test.preview(1).image), 'http://images.example.invalid/second.jpg');
+    assert.equal(test.remoteSource(test.preview(1).image), 'https://images.example.invalid/second.jpg');
     assert.equal(test.preview(0).image.hidden, true, 'A different row finishing must not reveal this row');
     first.onload();
     assert.equal(test.remoteSource(test.preview(0).image), 'https://images.example.invalid/first.jpg');

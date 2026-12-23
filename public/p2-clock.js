@@ -371,11 +371,13 @@
       if (!failed) schedule();
     }
 
+    const onContextLost = () => reportFailure();
     function destroy() {
       if (disposed) return;
       disposed = true;
       active = false;
       stop();
+      canvas?.removeEventListener?.('contextlost', onContextLost);
       releaseBitmaps();
       mist = null;
       context = null;
@@ -389,6 +391,7 @@
       reportFailure();
       return null;
     }
+    canvas?.addEventListener?.('contextlost', onContextLost);
     return { resize, setState, destroy };
   }
 

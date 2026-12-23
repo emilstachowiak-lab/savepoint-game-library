@@ -97,9 +97,12 @@ function createCollectionActions() {
   }
 
   function updateSelection(control) {
-    if (!selecting || saving || !privateViewUsable()) return;
-    const id = control.dataset.bulkGame;
+    const id = control?.dataset?.bulkGame;
     if (!id) return;
+    if (!selecting || saving || !privateViewUsable()) {
+      control.checked = selection.has(id);
+      return;
+    }
     if (!control.checked) selection.delete(id);
     else {
       const game = games.find(item => item.id === id);
@@ -212,13 +215,22 @@ function createCollectionActions() {
   }
 
   function clearUndo() {
-    const focused = document.activeElement === $('collectionUndoButton') || undo?.inline?.contains(document.activeElement);
+    const inlineFocused = Boolean(undo?.inline?.contains(document.activeElement));
+    const focused = document.activeElement === $('collectionUndoButton') || inlineFocused;
     clearTimeout(undoTimer);
     undo?.inline?.remove();
     undo = null;
     undoBanner.hidden = true;
     setUiText($('collectionUndoText'), '');
-    if (focused && !gameDraft && !pendingDeleteConfirmation) restoreCollectionFocus();
+    if (focused && !gameDraft && !pendingDeleteConfirmation) {
+      if (hasOpenToolDialog()) {
+        if (inlineFocused) {
+          $('duplicatesBackdrop')?.querySelector('#duplicatesScan, #duplicatesClose')?.focus();
+        }
+      } else {
+        restoreCollectionFocus();
+      }
+    }
   }
 
   function offerUndo(result, polish, english, fromDuplicates = false) {
@@ -272,7 +284,7 @@ function createCollectionActions() {
       ensureCurrentSession(generation);
       if (record.inline?.isConnected) duplicatesController?.close();
       if (undo === record) clearUndo();
-      if (!gameDraft && !pendingDeleteConfirmation) restoreGameFocus(result.restoredGames?.[0]?.id);
+      if (!gameDraft && !pendingDeleteConfirmation && !hasOpenToolDialog()) restoreGameFocus(result.restoredGames?.[0]?.id);
       notify('Cofnięto zmianę w kolekcji', 'Collection change undone');
     } catch (error) {
       if (ignoredSessionError(error) || generation !== sessionGeneration) return;

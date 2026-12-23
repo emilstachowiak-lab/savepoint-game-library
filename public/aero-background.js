@@ -306,7 +306,7 @@ function initializeXmbBackground() {
     } catch { disableRenderer(); }
   }
   function onColorChange() {
-    if (disposed) return;
+    if (disposed || !activeAero()) return;
     try { localStorage.setItem(AERO_BACKGROUND_COLOR_KEY,selectedColor()); } catch {}
     refresh();
   }
@@ -333,6 +333,7 @@ function initializeXmbBackground() {
     if (disposed) return;
     disposed = true;
     backgroundPicker.removeEventListener?.('input',onColorChange);
+    backgroundPicker.removeEventListener?.('change',onColorChange);
     resetButton?.removeEventListener?.('click',onColorReset);
     document.removeEventListener?.('visibilitychange',refresh);
     document.removeEventListener?.('savepoint:themechange',refresh);
@@ -345,6 +346,7 @@ function initializeXmbBackground() {
     renderer = null;
   }
   backgroundPicker.addEventListener('input',onColorChange);
+  backgroundPicker.addEventListener('change',onColorChange);
   resetButton?.addEventListener('click',onColorReset);
   document.addEventListener('visibilitychange',refresh);
   document.addEventListener('savepoint:themechange',refresh);

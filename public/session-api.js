@@ -82,18 +82,27 @@ function armSessionTimers() {
   clearTimeout(sessionWarningTimer);
   clearTimeout(sessionExpiryTimer);
   sessionWarningTimer = sessionExpiryTimer = null;
-  setSessionWarning(false);
-  if (!authenticated || logoutPending || !sessionPolicy) return;
+  if (!authenticated || logoutPending || !sessionPolicy) {
+    setSessionWarning(false);
+    return;
+  }
   const remaining = sessionRemaining();
-  if (remaining <= 0) { void revalidatePrivateSession(true); return; }
+  if (remaining <= 0) {
+    setSessionWarning(false);
+    void revalidatePrivateSession(true);
+    return;
+  }
   if (remaining <= 60000) setSessionWarning(true);
-  else sessionWarningTimer = setTimeout(() => {
-    if (authenticated && !logoutPending) {
-      if (sessionRemaining() <= 0) void revalidatePrivateSession(true);
-      else if (sessionRemaining() <= 60000) setSessionWarning(true);
-      else armSessionTimers();
-    }
-  }, remaining - 60000);
+  else {
+    setSessionWarning(false);
+    sessionWarningTimer = setTimeout(() => {
+      if (authenticated && !logoutPending) {
+        if (sessionRemaining() <= 0) void revalidatePrivateSession(true);
+        else if (sessionRemaining() <= 60000) setSessionWarning(true);
+        else armSessionTimers();
+      }
+    }, remaining - 60000);
+  }
   sessionExpiryTimer = setTimeout(() => {
     if (authenticated && !logoutPending) {
       if (sessionRemaining() <= 0) void revalidatePrivateSession(true);
@@ -133,6 +142,7 @@ function applySessionMetadata(metadata, anchor) {
 // and prior visibility so a successful passive check can restore them.
 function suspendPrivateView() {
   if (!authenticated || logoutPending) return;
+  closeAppMenu();
   aiImportController?.suspend?.();
   duplicatesController?.suspend?.();
   clearAiCoverSearch();
@@ -140,7 +150,7 @@ function suspendPrivateView() {
   if (!privacySuspended) {
     privacySuspended = true;
     privacyVisibility = new Map();
-    for (const id of ['appShell', 'modalBackdrop', 'deleteModalBackdrop', 'toast']) {
+    for (const id of ['appShell', 'modalBackdrop', 'deleteModalBackdrop', 'toast', 'collectionUndo']) {
       const node = $(id);
       if (node) { privacyVisibility.set(node, node.hidden); node.hidden = true; }
     }
@@ -199,8 +209,8 @@ async function revalidatePrivateSession(expiredCandidate = false) {
       $('appShell').hidden = false;
       $('authScreen').hidden = true;
       if (searchFramePending) flushPendingSearch();
-      else if (renderedCollectionMetadata && (gridRenderPending || renderedCollectionMetadata.language !== uiLanguage
-        || renderedCollectionMetadata.games !== games)) render();
+      else if (!renderedCollectionMetadata || gridRenderPending || renderedCollectionMetadata.language !== uiLanguage
+        || renderedCollectionMetadata.games !== games) render();
       if ($('modalBackdrop')?.classList.contains('open') && typeof updateCoverPreview === 'function') {
         updateCoverPreview(true);
       }
@@ -249,7 +259,7 @@ function initializeSessionPrivacy() {
   // Returning to a valid session is local and immediate. Re-arm deadlines in
   // case the browser suspended timers; only an elapsed deadline needs the API.
   const resumeSessionTimers = () => {
-    if (!document.hidden && authenticated && !logoutPending) armSessionTimers();
+    if (!document.hidden && authenticated && !logoutPending && !privacySuspended) armSessionTimers();
   };
   document.addEventListener?.('visibilitychange', () => {
     if (!document.hidden) resumeSessionTimers();
@@ -291,7 +301,7 @@ function withBrowserAuthLock(action) {
 let logoutPending = readPendingLogout();
 let freshLoginRequired = readStoredFlag(FRESH_LOGIN_REQUIRED_KEY);
 function staleSessionError() {
-  const error = new Error('Odpowiedź dotyczy zakończonej sesji.');
+  const error = uiError('Odpowiedź dotyczy zakończonej sesji.', 'This response belongs to an ended session.');
   error.staleSession = true;
   return error;
 }
@@ -527,7 +537,8 @@ async function apiRequest(method = 'GET', body = undefined, generation = session
     if (largeAiChunk) throw uiError('Fragment zdjęcia jest za duży.', 'A photo chunk is too large.');
     if (bulkFormat) throw uiError('Zaznaczenie jest zbyt duże do wykonania tej operacji naraz. Wybierz mniej gier.',
       'The selection is too large for one operation. Select fewer games.');
-    throw uiError('Dane żądania przekraczają limit 64 KiB.', 'The request exceeds the 64 KiB limit.');
+    const limitKiB = Math.round(requestLimit / 1024);
+    throw uiError(`Dane żądania przekraczają limit ${limitKiB} KiB.`, `The request exceeds the ${limitKiB} KiB limit.`);
   }
 
   async function dispatch() {

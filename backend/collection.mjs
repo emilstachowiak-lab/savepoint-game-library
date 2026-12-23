@@ -347,7 +347,8 @@ export async function insertGames(db, session, games, mode, {
     commands.push(sql(db, 'UPDATE uploads SET inserted = 0 WHERE id = ?', uploadId));
   }
   if (mode === 'replace') commands.push(guardVersion(db, expectedVersion),
-    db.prepare('DELETE FROM collection_undo'), db.prepare('DELETE FROM games'));
+    db.prepare('DELETE FROM collection_undo'), db.prepare('DELETE FROM dismissed_duplicates'),
+    db.prepare('DELETE FROM games'));
 
   for (const data of groups(games)) {
     commands.push(sql(db, `INSERT INTO games(${columns.join(',')})
@@ -396,7 +397,8 @@ async function finishRowUpload(db, session, state) {
   ];
   if (mode === 'replace') commands.push(guardVersion(db, state.expected_collection_version));
   commands.push(check(db, `NOT EXISTS(SELECT 1 ${selected} GROUP BY json_extract(value, '$[0]') COLLATE NOCASE HAVING count(*) > 1)`, state.id));
-  if (mode === 'replace') commands.push(db.prepare('DELETE FROM collection_undo'), db.prepare('DELETE FROM games'));
+  if (mode === 'replace') commands.push(db.prepare('DELETE FROM collection_undo'),
+    db.prepare('DELETE FROM dismissed_duplicates'), db.prepare('DELETE FROM games'));
   commands.push(sql(db, `INSERT INTO games(${columns.join(',')}) SELECT ${fields} ${selected}
     ${importConflictClause}`, state.id),
   sql(db, "UPDATE uploads SET inserted = changes(), state = 'done', expires = ? WHERE id = ?",

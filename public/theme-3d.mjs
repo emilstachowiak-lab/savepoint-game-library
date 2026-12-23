@@ -213,6 +213,10 @@ export function createCoverflow({
       slide.button.remove();
       slides.delete(entry);
     }
+    const lastWanted = slides.get(windowEntries.at(-1)?.entry)?.button;
+    if (count > 2 && lastWanted && shelf.firstElementChild === lastWanted) {
+      shelf.append(lastWanted);
+    }
     for (const [order, { entry, relative }] of windowEntries.entries()) {
       let slide = slides.get(entry);
       if (!slide) {
@@ -278,10 +282,12 @@ export function createCoverflow({
   shelf.addEventListener('pointerdown', event => {
     if (event.isPrimary && event.pointerType !== 'mouse') {
       gesture = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      try { shelf.setPointerCapture?.(event.pointerId); } catch {}
     }
   });
   shelf.addEventListener('pointerup', event => {
     if (gesture?.id !== event.pointerId) return;
+    try { shelf.releasePointerCapture?.(event.pointerId); } catch {}
     const distance = event.clientX - gesture.x;
     const height = Math.abs(event.clientY - gesture.y);
     gesture = undefined;
@@ -290,7 +296,11 @@ export function createCoverflow({
     ignoreClickUntil = performance.now() + 350;
     move(index + (distance < 0 ? 1 : -1));
   });
-  shelf.addEventListener('pointercancel', () => { gesture = undefined; });
+  shelf.addEventListener('pointercancel', event => {
+    if (gesture?.id !== event.pointerId) return;
+    try { shelf.releasePointerCapture?.(event.pointerId); } catch {}
+    gesture = undefined;
+  });
 
   return {
     update(nextEntries, platform, platforms) {

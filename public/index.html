@@ -30,30 +30,30 @@
         pointer-events: none !important;
       }
     </style>
-    <link rel="stylesheet" href="base.css?v=20261222-menu-checkbox">
+    <link rel="stylesheet" href="base.css?v=20261223-audit-fixes">
     <!-- Optional sheets use data-themes to list their theme keys. Keep the
          shared rules before their overrides because appearance.js only sets href. -->
-    <link rel="stylesheet" data-theme-style="luna.css?v=20261128-3d-backgrounds" data-themes="luna" data-3d-background-style="aquarium">
-    <link rel="stylesheet" href="ai-import.css?v=20261120-ai-cover-search-1">
+    <link rel="stylesheet" data-theme-style="luna.css?v=20261223-audit-fixes" data-themes="luna" data-3d-background-style="aquarium">
+    <link rel="stylesheet" href="ai-import.css?v=20261223-audit-fixes">
     <link rel="stylesheet" href="duplicates.css?v=20261216-audit">
-    <link rel="stylesheet" data-theme-style="retro.css?v=20261111-classic-1" data-themes="classic classic2 classic3">
+    <link rel="stylesheet" data-theme-style="retro.css?v=20261223-audit-fixes" data-themes="classic classic2 classic3">
     <link rel="stylesheet" data-theme-style="classic3-background.css?v=20261122-readability-1" data-themes="classic3">
     <link rel="stylesheet" data-theme-style="classic-background.css?v=20261122-readability-1" data-themes="classic">
-    <link rel="stylesheet" data-theme-style="mac.css?v=20261113-aurora-1" data-themes="platinum aqua mountain">
-    <link rel="stylesheet" data-theme-style="theme-skins.css?v=20261122-readability-1"
+    <link rel="stylesheet" data-theme-style="mac.css?v=20261223-audit-fixes" data-themes="platinum aqua mountain">
+    <link rel="stylesheet" data-theme-style="theme-skins.css?v=20261223-audit-fixes"
       data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn p1 p2 dream gc play x x360">
-    <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261122-readability-1" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
-    <link rel="stylesheet" data-theme-style="console-themes.css?v=20261122-readability-1" data-themes="p1 p2 dream gc play x x360">
+    <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261223-audit-fixes" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
+    <link rel="stylesheet" data-theme-style="console-themes.css?v=20261223-audit-fixes" data-themes="p1 p2 dream gc play x x360">
     <link rel="stylesheet" data-theme-style="matrix-background.css?v=20261114-dos-matrix-1" data-themes="dos">
     <link rel="stylesheet" href="theme-menu.css?v=20261222-menu-checkbox">
     <link rel="stylesheet" href="static-background-colors.css?v=20261114-platinum-bee-colors-1">
-    <link rel="stylesheet" data-theme-style="theme-3d.css?v=20261210-controls" data-themes="3d">
-    <link rel="stylesheet" data-theme-style="theme-grid.css?v=20261128-light-cycle" data-themes="grid">
+    <link rel="stylesheet" data-theme-style="theme-3d.css?v=20261223-audit-fixes" data-themes="3d">
+    <link rel="stylesheet" data-theme-style="theme-grid.css?v=20261223-audit-fixes" data-themes="grid">
     <!-- Restore the saved appearance before rendering. The data-* script URLs
          let appearance.js load each canvas renderer only when it is needed. -->
-    <script src="appearance.js?v=20261216-audit"
-      data-matrix="matrix.js?v=20261114-readability-1" data-p2="p2-clock.js?v=20261122-readability-1"
-      data-pipes="pipes.js?v=20261111-pipes-1" data-maze="maze.js?v=20261111-maze-1"
+    <script src="appearance.js?v=20261223-audit-fixes"
+      data-matrix="matrix.js?v=20261223-audit-fixes" data-p2="p2-clock.js?v=20261223-audit-fixes"
+      data-pipes="pipes.js?v=20261223-audit-fixes" data-maze="maze.js?v=20261223-audit-fixes"
       data-light-cycle="light-cycle.js?v=20261128-light-cycle"></script>
     <script src="static-background-colors.js?v=20261128-3d-color"></script>
   </head>
@@ -274,7 +274,7 @@ SOFTWARE.
           <img class="auth-brand-logo" src="/favicon.svg?v=20261108-readable-1" width="52" height="52" alt="">
           <div class="auth-brand-title">savepoint</div>
           <p class="auth-brand-eyebrow" data-en="YOUR LIBRARY">TWOJA BIBLIOTEKA</p>
-          <h2><span data-en="Games you">Gry, które</span><br><span data-en="own.">masz.</span></h2>
+          <p class="auth-brand-headline"><span data-en="Games you">Gry, które</span><br><span data-en="own.">masz.</span></p>
           <p class="auth-brand-description" data-en="All your boxed games and digital purchases in one place.">Wszystkie pudełka i cyfrowe zakupy w jednym miejscu.</p>
         </div>
         <div class="auth-body">
@@ -535,9 +535,9 @@ SOFTWARE.
             <p data-en="All your boxed games and digital purchases in one place.">Wszystkie pudełka i cyfrowe zakupy w jednym miejscu.</p>
           </div>
           <div class="hero-actions">
-            <button class="secondary" id="findDuplicatesBtn" type="button" aria-haspopup="dialog" data-module-src="duplicates.js?v=20261216-audit"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-search"></use></svg><span data-en="Find duplicates">Znajdź powtórzenia</span></button>
-            <button class="secondary" id="addAiBtn" type="button" aria-haspopup="dialog" data-module-src="ai-import.js?v=20261216-audit"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add Games AI">Dodaj Gry AI</span></button>
-            <button class="primary" id="addBtn"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add a game">Dodaj grę</span></button>
+            <button class="secondary" id="findDuplicatesBtn" type="button" aria-haspopup="dialog" data-module-src="duplicates.js?v=20261223-audit-fixes"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-search"></use></svg><span data-en="Find duplicates">Znajdź powtórzenia</span></button>
+            <button class="secondary" id="addAiBtn" type="button" aria-haspopup="dialog" data-module-src="ai-import.js?v=20261223-audit-fixes"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add Games AI">Dodaj Gry AI</span></button>
+            <button class="primary" id="addBtn" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-plus"></use></svg><span data-en="Add a game">Dodaj grę</span></button>
           </div>
         </section>
         <section class="stats" aria-label="Statystyki kolekcji" data-en-aria-label="Collection statistics">
@@ -559,6 +559,7 @@ SOFTWARE.
         <!-- Filters feed the client-side renderer. The script fills the grid
              and updates the live count with the matching results. -->
         <section aria-label="Kolekcja gier" data-en-aria-label="Game collection">
+          <h2 class="sr-only" data-en="Game collection">Kolekcja gier</h2>
           <div class="toolbar">
             <label class="filter-field filter-search" for="search">
               <span class="filter-label" data-en="Search your collection">Szukaj w kolekcji</span>
@@ -567,19 +568,18 @@ SOFTWARE.
                 <input
                   id="search"
                   type="search"
-                  placeholder="Szukaj tytułu, konsoli…" data-en-placeholder="Search by title or console…"
-                  aria-label="Szukaj gier" data-en-aria-label="Search games">
+                  placeholder="Szukaj tytułu, konsoli…" data-en-placeholder="Search by title or console…">
               </span>
             </label>
             <label class="filter-field" for="platformFilter">
               <span class="filter-label" data-en="Console">Konsola</span>
-              <select id="platformFilter" aria-label="Filtruj po konsoli" data-en-aria-label="Filter by console">
+              <select id="platformFilter">
                 <option value="" data-en="All consoles">Wszystkie konsole</option>
               </select>
             </label>
             <label class="filter-field" for="editionFilter">
               <span class="filter-label" data-en="Edition">Wydanie</span>
-              <select id="editionFilter" aria-label="Filtruj po wydaniu" data-en-aria-label="Filter by edition">
+              <select id="editionFilter">
                 <option value="" data-en="All editions">Wszystkie wydania</option>
                 <option value="Fizyczne" data-en="Physical">Fizyczne</option>
                 <option value="Cyfrowe" data-en="Digital">Cyfrowe</option>
@@ -588,7 +588,7 @@ SOFTWARE.
             </label>
             <label class="filter-field" for="statusFilter">
               <span class="filter-label" data-en="Status">Status</span>
-              <select id="statusFilter" aria-label="Filtruj po statusie" data-en-aria-label="Filter by status">
+              <select id="statusFilter">
                 <option value="" data-en="All statuses">Każdy status</option>
                 <option value="Do ogrania" data-en="To play">Do ogrania</option>
                 <option value="W trakcie" data-en="In progress">W trakcie</option>
@@ -597,7 +597,7 @@ SOFTWARE.
             </label>
             <label class="filter-field" for="sort">
               <span class="filter-label" data-en="Sort by">Sortowanie</span>
-              <select id="sort" aria-label="Sortowanie" data-en-aria-label="Sort by">
+              <select id="sort">
                 <option value="newest" data-en="Recently added">Ostatnio dodane</option>
                 <option value="title" data-en="Title A–Z">Tytuł A–Z</option>
               </select>
@@ -670,7 +670,7 @@ SOFTWARE.
     <div class="modal-backdrop" id="duplicatesBackdrop" hidden></div>
     <!-- Add and edit share this dialog. The draft ID determines the save mode.
          The hidden field identifies the game for the cover tools. -->
-    <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal-backdrop" id="modalBackdrop" hidden>
       <section class="modal game-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-head">
           <div class="modal-heading">
@@ -735,13 +735,14 @@ SOFTWARE.
                       href="https://www.google.com/search?udm=2&amp;q=video%20game%20cover"
                       target="_blank"
                       rel="noopener noreferrer"
-                      aria-label="Szukaj okładki w Grafice Google (otwiera nową kartę)" data-en-aria-label="Find a cover in Google Images (opens in a new tab)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-external-link"></use></svg><span data-en="Search Google Images">Szukaj w Grafice Google</span></a>
+                      aria-label="Szukaj w Grafice Google (otwiera nową kartę)" data-en-aria-label="Search Google Images (opens in a new tab)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-external-link"></use></svg><span data-en="Search Google Images">Szukaj w Grafice Google</span></a>
                     <a
                       id="coverSearch"
                       class="cover-search"
                       href="https://www.thecoverproject.net/"
                       target="_blank"
-                      rel="noopener noreferrer"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-external-link"></use></svg><span data-en="Search The Cover Project">Szukaj w The Cover Project</span></a>
+                      rel="noopener noreferrer"
+                      aria-label="Szukaj w The Cover Project (otwiera nową kartę)" data-en-aria-label="Search The Cover Project (opens in a new tab)"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="#ui-icon-external-link"></use></svg><span data-en="Search The Cover Project">Szukaj w The Cover Project</span></a>
                   </div>
                   <small class="field-help" data-en="Copy the image URL for your chosen cover and paste it above.">Po wybraniu okładki skopiuj adres obrazu i wklej go powyżej.</small>
                 </div>
@@ -975,7 +976,7 @@ SOFTWARE.
     </div>
     <!-- Single and bulk deletion share a dialog. Only the active description
          is announced, and Cancel receives initial focus in both modes. -->
-    <div class="modal-backdrop" id="deleteModalBackdrop">
+    <div class="modal-backdrop" id="deleteModalBackdrop" hidden>
       <section
         class="modal delete-modal"
         role="alertdialog"
@@ -1026,11 +1027,11 @@ SOFTWARE.
     </aside>
     <!-- Deferred scripts run in document order. Load the helpers before
          app.js connects the controls and checks the current session. -->
-    <script src="aero-background.js?v=20261122-readability" defer></script>
-    <script src="session-api.js?v=20261216-audit" defer></script>
+    <script src="aero-background.js?v=20261223-audit-fixes" defer></script>
+    <script src="session-api.js?v=20261223-audit-fixes" defer></script>
     <script src="collection-archive.js?v=20261216-audit" defer></script>
-    <script src="collection-transfer.js?v=20261216-audit" defer></script>
-    <script src="collection-actions.js?v=20261216-audit" defer></script>
-    <script src="app.js?v=20261222-menu-checkbox" defer></script>
+    <script src="collection-transfer.js?v=20261223-audit-fixes" defer></script>
+    <script src="collection-actions.js?v=20261223-audit-fixes" defer></script>
+    <script src="app.js?v=20261223-audit-fixes" defer></script>
   </body>
 </html>

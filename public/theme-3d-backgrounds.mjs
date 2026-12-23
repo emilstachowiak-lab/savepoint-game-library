@@ -32,9 +32,10 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
 
     let href;
     try { href = new URL(scriptUrl, document.baseURI).href; } catch { return Promise.resolve(null); }
-    // Another theme may already be loading this renderer. Share its script
-    // but only remove scripts that this controller created.
-    const existing = [...document.scripts].find(script => script.src === href && !unusableScripts.has(script));
+    // Another theme may already be loading this renderer. Share its in-flight
+    // script, skipping finished tags that did not produce the factory.
+    const existing = [...document.scripts].find(script =>
+      script.src === href && !unusableScripts.has(script) && script.dataset?.savepointScriptState !== 'loaded');
     const script = existing || document.createElement('script');
     let resolve;
     let settled = false;
@@ -50,7 +51,9 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
       script.removeEventListener('load', onLoad);
       script.removeEventListener('error', onError);
       pendingScripts.delete(selection);
-      if (!result) {
+      if (result) {
+        if (script.dataset) script.dataset.savepointScriptState = 'loaded';
+      } else {
         if (!existing) script.remove();
         else if (!cancelled) unusableScripts.add(script);
       }
@@ -61,6 +64,7 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
     script.addEventListener('load', onLoad);
     script.addEventListener('error', onError);
     if (!existing) {
+      if (script.dataset) script.dataset.savepointScriptState = 'loading';
       script.src = href;
       try { document.head.append(script); } catch { onError(); }
     }

@@ -213,11 +213,11 @@ export async function login({ db, request, url, env, context, body, listGames, p
   const captchaKey = 'captcha:' + ipKey;
   const failureKey = 'ip:' + ipKey;
   const userKey = usernameMatch ? 'account:' + accountKey : 'other-account:' + ipKey;
-  const [captchaRetry, ipRetry, accountRetry] = await Promise.all(
-    [captchaKey, failureKey, userKey].map(key => retryFor(db, key, time)),
+  const [captchaRetry, ipRetry] = await Promise.all(
+    [captchaKey, failureKey].map(key => retryFor(db, key, time)),
   );
   if (captchaRetry) fail(429, 'failed_verifications_rate_limited', { captcha }, captchaRetry);
-  if (ipRetry || accountRetry) fail(429, 'failed_logins_rate_limited', { captcha }, Math.max(ipRetry, accountRetry));
+  if (ipRetry) fail(429, 'failed_logins_rate_limited', { captcha }, ipRetry);
   const requestRate = await reserve(db, requestKey, time, 10, 60, 60, 300);
   if (!requestRate.accepted || requestRate.retry) {
     fail(429, 'login_requests_rate_limited', { captcha }, requestRate.retry);

@@ -16,9 +16,9 @@ async function sameSession(db, request, session) {
 }
 
 async function coverSearch(db, env, body) {
-  if (!validText(body.title, 255) || !body.title.trim() || !Array.isArray(body.platforms)
+  if (!validText(body.title, 255) || !/[\p{L}\p{N}]/u.test(body.title) || !Array.isArray(body.platforms)
     || !body.platforms.length || body.platforms.length > 35 || new Set(body.platforms).size !== body.platforms.length
-    || !body.platforms.every(platform => platform && platforms.includes(platform))) {
+    || !body.platforms.every(platform => platform && platform !== 'Inna' && platforms.includes(platform))) {
     fail(422, 'ai_invalid_cover_search');
   }
   await admit(db, env, 'manual-cover');

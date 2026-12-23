@@ -326,6 +326,7 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) .app-me
   border-color: var(--line);
   background: var(--skin-chrome);
   color: var(--skin-chrome-ink);
+  text-shadow: none;
 }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .app-menu-item {
   border-radius: var(--skin-control-radius);
@@ -361,7 +362,7 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) .auth-b
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .auth-brand::after,
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .auth-brand-wave { display: none; }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) .auth-brand-logo { filter: none; }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.auth-brand-title, .auth-brand h2) {
+html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.auth-brand-title, .auth-brand h2, .auth-brand-headline) {
   color: var(--skin-title);
   font-weight: 500;
   text-shadow: none;
@@ -529,8 +530,11 @@ html:is([data-theme-family="additional"], [data-theme-family="console"]) :is([da
   min-width: 0;
   max-width: 100%;
 }
-html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.primary, .secondary, .danger, .app-menu-toggle, .icon-btn, .close, .platform-tab) {
+html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.primary, .secondary, .app-menu-toggle, .icon-btn, .close) {
   color: var(--skin-button-ink);
+  border-color: var(--skin-button-border);
+}
+html:is([data-theme-family="additional"], [data-theme-family="console"]) .danger {
   border-color: var(--skin-button-border);
 }
 html:is([data-theme-family="additional"], [data-theme-family="console"]) :is(.primary, .auth-card .primary) {

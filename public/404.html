@@ -1,8 +1,103 @@
 <!doctype html>
 <html lang="pl">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nie znaleziono strony | Savepoint</title>
-<p>Nie znaleziono strony.</p>
-<a href="/">Wróć do Savepoint</a>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Nie znaleziono strony | Savepoint</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261108-readable-1">
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #1c3a50;
+        background: linear-gradient(155deg, #d7ecf8, #eef7fc 55%, #c7e1f2);
+      }
+      main {
+        width: min(100%, 440px);
+        padding: 28px 26px;
+        border: 1px solid #96bdd4;
+        border-radius: 10px;
+        background: #f8fcff;
+        box-shadow: 0 12px 30px #15395224;
+      }
+      .code {
+        margin: 0 0 6px;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: .12em;
+        color: #366482;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 24px;
+        line-height: 1.25;
+      }
+      p {
+        margin: 0 0 14px;
+        color: #3b586d;
+      }
+      a {
+        display: inline-block;
+        margin-top: 6px;
+        padding: 9px 16px;
+        border: 1px solid #478aaf;
+        border-radius: 6px;
+        background: #e2f2fc;
+        color: #164867;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      a:hover {
+        background: #cce8f9;
+      }
+      a:focus-visible {
+        outline: 2px solid #1d6fa3;
+        outline-offset: 2px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: #ebf4fa;
+          background: #0d1721;
+        }
+        main {
+          border-color: #315368;
+          background: #13222f;
+          box-shadow: 0 14px 36px #00000066;
+        }
+        .code {
+          color: #8ccae8;
+        }
+        p {
+          color: #c1d5e2;
+        }
+        a {
+          border-color: #6ab5d9;
+          background: #1a3a4f;
+          color: #eef8ff;
+        }
+        a:hover {
+          background: #234c66;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="code">404</p>
+      <h1>Nie znaleziono strony</h1>
+      <p>Żądany adres nie istnieje w tej aplikacji.</p>
+      <p lang="en">Page not found. The requested address does not exist in this application.</p>
+      <a href="/">Wróć do Savepoint / Return to Savepoint</a>
+    </main>
+  </body>
 </html>
