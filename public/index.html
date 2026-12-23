@@ -41,9 +41,10 @@
     <link rel="stylesheet" data-theme-style="classic-background.css?v=20261122-readability-1" data-themes="classic">
     <link rel="stylesheet" data-theme-style="mac.css?v=20261223-audit-fixes" data-themes="platinum aqua mountain">
     <link rel="stylesheet" data-theme-style="theme-skins.css?v=20261223-audit-fixes"
-      data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn p1 p2 dream gc play x x360">
+      data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn p1 p2 dream gc play x x360 saturn saturnjp">
     <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261223-audit-fixes" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
     <link rel="stylesheet" data-theme-style="console-themes.css?v=20261223-audit-fixes" data-themes="p1 p2 dream gc play x x360">
+    <link rel="stylesheet" data-theme-style="saturn-themes.css?v=20261223-saturn" data-themes="saturn saturnjp">
     <link rel="stylesheet" data-theme-style="matrix-background.css?v=20261114-dos-matrix-1" data-themes="dos">
     <link rel="stylesheet" href="theme-menu.css?v=20261222-menu-checkbox">
     <link rel="stylesheet" href="static-background-colors.css?v=20261114-platinum-bee-colors-1">
@@ -51,8 +52,9 @@
     <link rel="stylesheet" data-theme-style="theme-grid.css?v=20261223-audit-fixes" data-themes="grid">
     <!-- Restore the saved appearance before rendering. The data-* script URLs
          let appearance.js load each canvas renderer only when it is needed. -->
-    <script src="appearance.js?v=20261223-audit-fixes"
+    <script src="appearance.js?v=20261223-saturn"
       data-matrix="matrix.js?v=20261223-audit-fixes" data-p2="p2-clock.js?v=20261223-audit-fixes"
+      data-saturn="saturn-orbit.js?v=20261223-saturn"
       data-pipes="pipes.js?v=20261223-audit-fixes" data-maze="maze.js?v=20261223-audit-fixes"
       data-light-cycle="light-cycle.js?v=20261128-light-cycle"></script>
     <script src="static-background-colors.js?v=20261128-3d-color"></script>
@@ -89,6 +91,11 @@
          fails, the plain desktop remains visible. The canvas ignores input. -->
     <div id="p2ClockBackground" aria-hidden="true" hidden>
       <canvas id="p2ClockCanvas" width="1" height="1"></canvas>
+    </div>
+    <!-- Saturn and Saturn JP render an optional orbital desktop backdrop when active.
+         If rendering fails, each variant keeps its static CSS desktop. -->
+    <div id="saturnOrbitBackground" aria-hidden="true" hidden>
+      <canvas id="saturnOrbitCanvas" width="1" height="1"></canvas>
     </div>
     <!-- DOS creates its optional Matrix scene only when selected. Classic
          retains the original desktop; neither background intercepts input. -->
@@ -436,6 +443,8 @@ SOFTWARE.
                           <option value="play">Like to Play</option>
                           <option value="x">X</option>
                           <option value="x360">X360</option>
+                          <option value="saturn">Saturn</option>
+                          <option value="saturnjp">Saturn JP</option>
                           <option value="3d">3D</option>
                           <option value="grid">Grid</option>
                         </select>

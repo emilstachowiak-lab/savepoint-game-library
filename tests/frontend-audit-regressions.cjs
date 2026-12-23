@@ -115,6 +115,7 @@ async function main() {
       ['maze.js', 'SavepointMaze'],
       ['p2-clock.js', 'SavepointP2Clock'],
       ['pipes.js', 'SavepointPipes'],
+      ['saturn-orbit.js', 'SavepointSaturn'],
     ];
     for (const [file, factoryName] of files) {
       const listeners = new Map();

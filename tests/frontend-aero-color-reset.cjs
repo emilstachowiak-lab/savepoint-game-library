@@ -55,6 +55,7 @@ function aeroHarness(entries = [], { fallback = false, blocked = false } = {}) {
     test.context.window[name] = { create() { return { resize() {}, setPlaying() {}, destroy() {} }; } };
   }
   test.context.window.SavepointP2Clock = { create() { return { resize() {}, setState() {}, destroy() {} }; } };
+  test.context.window.SavepointSaturn = { create() { return { resize() {}, setState() {}, destroy() {} }; } };
   test.document.readyState = 'complete';
   vm.runInContext(appearanceSource, test.context, { filename: 'appearance.js' });
   vm.runInContext(staticColorSource, test.context, { filename: 'static-background-colors.js' });

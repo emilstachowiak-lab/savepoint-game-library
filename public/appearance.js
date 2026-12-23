@@ -16,7 +16,8 @@
   const additionalThemes = ['liquidglass', 'oldlinux', 'ulinux', 'flinux', 'bee', 'dos', 'longhorn'];
   const consoleThemes = {
     p1: 'P1', p2: 'P2', dream: 'Dream', gc: 'GC',
-    play: 'Like to Play', x: 'X', x360: 'X360'
+    play: 'Like to Play', x: 'X', x360: 'X360',
+    saturn: 'Saturn', saturnjp: 'Saturn JP'
   };
   const consoleThemeKeys = Object.keys(consoleThemes);
   const themes = ['aero', 'luna', 'classic', 'classic2', 'classic3', ...macThemes, ...additionalThemes, ...consoleThemeKeys, '3d', 'grid'];
@@ -161,6 +162,8 @@
     const pipesCanvas = document.getElementById('pipesCanvas');
     const p2Stage = document.getElementById('p2ClockBackground');
     const p2Canvas = document.getElementById('p2ClockCanvas');
+    const saturnStage = document.getElementById('saturnOrbitBackground');
+    const saturnCanvas = document.getElementById('saturnOrbitCanvas');
     const matrixStage = document.getElementById('matrixBackground');
     const matrixCanvas = document.getElementById('matrixCanvas');
     let pageSuspended = false;
@@ -181,13 +184,23 @@
         renderer.setState({ active: active && document.hidden !== true && !pageSuspended, playing });
       }
     );
+    const saturnOrbit = createCanvasBackground(
+      saturnStage, saturnCanvas, 'SavepointSaturn', backgroundScripts.saturn,
+      (renderer, active, playing) => {
+        renderer.setState({
+          active: active && document.hidden !== true && !pageSuspended,
+          playing,
+          variant: theme === 'saturnjp' ? 'jp' : 'bios'
+        });
+      }
+    );
     const matrix = createCanvasBackground(matrixStage, matrixCanvas, 'SavepointMatrix', backgroundScripts.matrix);
     const lightCycle = createCanvasBackground(
       document.getElementById('lightCycleBackground'),
       document.getElementById('lightCycleCanvas'),
       'SavepointLightCycle', backgroundScripts.lightCycle
     );
-    const backgrounds = [maze, pipes, p2Clock, matrix, lightCycle];
+    const backgrounds = [maze, pipes, p2Clock, saturnOrbit, matrix, lightCycle];
 
     function watchLightCycleViewport(active) {
       if (lightCycleWatchingViewport === active) return;
@@ -412,6 +425,7 @@
       const activeMatrix = matrix.prepare(theme === 'dos' && dosBackground === 'matrix');
       const displayedDos = matrix.failed ? 'classic' : dosBackground;
       const activeP2 = p2Clock.prepare(theme === 'p2');
+      const activeSaturn = saturnOrbit.prepare(theme === 'saturn' || theme === 'saturnjp');
       const activeMaze = maze.prepare(theme === 'classic' && classicBackground === 'maze');
       const displayedClassic = maze.failed ? 'classic' : classicBackground;
       const activePipes = pipes.prepare(theme === 'classic3' && classic3Background === 'pipes');
@@ -437,7 +451,7 @@
       }
       updateThreeDStatus();
       updateMotionControls(currentMotion,
-        activePipes || activeMaze || activeP2 || activeMatrix || activeLightCycle || activeThreeDBackground);
+        activePipes || activeMaze || activeP2 || activeSaturn || activeMatrix || activeLightCycle || activeThreeDBackground);
       // This controller owns only Aero's original picker. The shared static
       // desktop color/reset controls are owned by static-background-colors.js.
       if (colorControl) colorControl.hidden = theme !== 'aero';
@@ -446,6 +460,7 @@
       maze.update(activeMaze, playing);
       pipes.update(activePipes, playing);
       p2Clock.update(activeP2, playing);
+      saturnOrbit.update(activeSaturn, playing);
       matrix.update(activeMatrix, playing);
       lightCycle.update(activeLightCycle, gridPlaying);
       watchLightCycleViewport(activeLightCycle);
@@ -570,6 +585,8 @@
     addEventListener('resize', pipes.resize);
     p2Clock.observe();
     addEventListener('resize', p2Clock.resize);
+    saturnOrbit.observe();
+    addEventListener('resize', saturnOrbit.resize);
     matrix.observe();
     addEventListener('resize', matrix.resize);
     refresh();
