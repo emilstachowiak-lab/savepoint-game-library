@@ -223,7 +223,7 @@ html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .
 html[data-theme="mountain"] .topbar { padding-top: 17px; padding-bottom: 19px; border-bottom-color: #5e3b20; box-shadow: inset 0 1px #e7bd8b66, inset 0 -3px 6px #3b221744, 0 2px 3px #3c302333; }
 html[data-theme="mountain"] .topbar::after { position: absolute; left: 9px; right: 9px; bottom: 6px; border-bottom: 1px dashed #e7bf8b; filter: drop-shadow(0 1px #3c241a); pointer-events: none; content: ""; }
 html[data-theme="mountain"] .brand { text-shadow: 0 -1px #3e271c, 0 1px #e7c69b44; }
-html[data-theme="mountain"] .topbar :is(.app-menu-toggle, .theme-picker, .local-badge, .appearance-picker select) {
+html[data-theme="mountain"] .topbar :is(.app-menu-toggle, .local-badge) {
   border-color: #2f1b0d;
   background: linear-gradient(#664227, #482c18);
   color: #fff3da;
@@ -235,12 +235,8 @@ html[data-theme="mountain"] .topbar .app-menu-toggle:hover:not(:disabled) {
   background: linear-gradient(#744d2e, #54341d);
   color: #fff8e8;
 }
-html[data-theme="mountain"] .topbar .appearance-picker select option {
-  background: #482c18;
-  color: #fff3da;
-}
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(.theme-picker, .local-badge) { border-color: var(--line); border-radius: var(--mac-control-radius); background: var(--mac-inner); color: var(--text); box-shadow: var(--mac-field-shadow); text-shadow: none; }
-html[data-theme="mountain"] .topbar :is(.theme-picker, .local-badge) { border-color: #2f1b0d; background: linear-gradient(#5c3b22, #432815); color: #fff3da; box-shadow: inset 0 1px #c6966338, 0 1px #e7bf8b33; text-shadow: 0 -1px #2b180b; }
+html[data-theme="mountain"] .topbar .local-badge { border-color: #2f1b0d; background: linear-gradient(#5c3b22, #432815); color: #fff3da; box-shadow: inset 0 1px #c6966338, 0 1px #e7bf8b33; text-shadow: 0 -1px #2b180b; }
 
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .hero { padding: 24px 0 22px; background: transparent; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) .hero h1 { color: var(--mac-heading); font-size: 34px; font-weight: 500; letter-spacing: -.9px; text-shadow: 0 1px #fff; }
