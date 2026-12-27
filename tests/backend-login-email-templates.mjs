@@ -39,10 +39,23 @@ assert.equal(normalizeEmailLanguage('pl'), 'pl');
 assert.equal(normalizeEmailLanguage('de'), 'pl');
 assert.equal(normalizeEmailLanguage(undefined), 'pl');
 
-// 3. Every single one of the 27 themes renders distinct, self-contained HTML in PL and EN.
+// 3. Every single one of the 27 themes renders distinct, self-contained, email-client-safe HTML in PL and EN.
 const sampleTime = 1798403100;
 const renderedPl = new Set();
 const renderedEn = new Set();
+
+// Verify every HTML start tag contains strictly well-formed double-quoted attributes
+// (prevents unescaped `"` in font-family from truncating style="..." in Gmail/Outlook).
+function assertWellFormedStartTags(html, themeKey) {
+  const tags = html.match(/<[a-z][a-z0-9]*(?:\s+[^<>]*)?>/gi) || [];
+  assert.ok(tags.length > 20, `${themeKey}: expected structured email HTML tags`);
+  for (const tag of tags) {
+    const inner = tag.replace(/^<[a-z0-9]+/i, '').replace(/\/?>$/, '').trim();
+    if (!inner) continue;
+    const remainder = inner.replace(/(?:^|\s+)[a-z][a-z0-9:-]*="[^"]*"/gi, '').trim();
+    assert.equal(remainder, '', `${themeKey}: malformed HTML attributes in tag: ${tag}`);
+  }
+}
 
 for (const key of LOGIN_EMAIL_THEMES) {
   const pl = buildLoginEmail({
@@ -58,9 +71,11 @@ for (const key of LOGIN_EMAIL_THEMES) {
   assert.equal(pl.themeKey, key);
   assert.equal(pl.subject, 'Savepoint — udane logowanie');
   assert.ok(pl.html.startsWith('<!doctype html><html lang="pl">'));
+  assertWellFormedStartTags(pl.html, key);
   assert.ok(!/<script\b/i.test(pl.html), `${key} must not contain <script>`);
   assert.ok(!/<img\b/i.test(pl.html), `${key} must not contain external <img>`);
   assert.ok(!/javascript:/i.test(pl.html), `${key} must not contain javascript: URLs`);
+  assert.ok(!/box-shadow\s*:/i.test(pl.html), `${key} must not rely on box-shadow stripped by Gmail`);
   assert.ok(pl.html.includes('198.51.100.42'));
   assert.ok(pl.html.includes('Warszawa, PL'));
   assert.ok(pl.html.includes('Chrome · Linux'));
@@ -82,6 +97,7 @@ for (const key of LOGIN_EMAIL_THEMES) {
   assert.equal(en.themeKey, key);
   assert.equal(en.subject, 'Savepoint — successful sign-in');
   assert.ok(en.html.startsWith('<!doctype html><html lang="en">'));
+  assertWellFormedStartTags(en.html, `${key}:en`);
   assert.ok(en.text.includes(`Active theme: ${en.themeName}`));
   renderedEn.add(en.html);
 }
