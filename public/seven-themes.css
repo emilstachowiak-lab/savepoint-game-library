@@ -485,7 +485,7 @@ html[data-theme="ulinux"] .skin-caption-end { display: none; }
 html[data-theme="ulinux"] .topbar { border-top: 1px solid #59564f; border-bottom: 2px solid #dd4814; box-shadow: 0 2px 5px #1c102924; }
 html[data-theme="ulinux"] .brand { font-size: 22px; font-weight: 600; color: #f7f4ed; text-shadow: 0 1px #22211e; }
 html[data-theme="ulinux"] .brand em { color: #ded9ce; }
-html[data-theme="ulinux"] .topbar :is(.app-menu-toggle, .theme-picker, .local-badge, .appearance-picker select) {
+html[data-theme="ulinux"] .topbar :is(.app-menu-toggle, .local-badge) {
   border-color: #292724;
   background: linear-gradient(#4d4a44, #393732);
   color: #f5f2eb;
@@ -497,8 +497,6 @@ html[data-theme="ulinux"] .topbar .app-menu-toggle:hover:not(:disabled) {
   background: linear-gradient(#58544d, #423f3a);
   color: #ffffff;
 }
-html[data-theme="ulinux"] .topbar .appearance-picker { color: #f5f2eb; }
-html[data-theme="ulinux"] .topbar .appearance-picker select option { background: #393732; color: #f5f2eb; }
 html[data-theme="ulinux"] .hero .eyebrow { color: #a23d20; }
 html[data-theme="ulinux"] .hero h1 { font-size: 32px; }
 html[data-theme="ulinux"] .stats { gap: 12px; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
