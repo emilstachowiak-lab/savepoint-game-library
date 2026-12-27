@@ -110,6 +110,19 @@ async function main() {
     console.log('PASS: pending/success clears password and sends original synthetic credentials');
   }
 
+  {
+    const test = createSubmitContext({
+      document: { documentElement: { dataset: { theme: 'saturn' } } }
+    });
+    const attempt = test.context.submitLogin({ preventDefault() {} });
+    assert.equal(test.calls.length, 1);
+    assert.equal(test.calls[0].body.theme, 'saturn');
+    assertPasswordCleared(test.elements, 'Password must be empty when theme metadata is attached');
+    test.resolveRequest({ games: [] });
+    await attempt;
+    console.log('PASS: login forwards active UI theme while clearing password');
+  }
+
   for (const includeChallenge of [false, true]) {
     const test = createSubmitContext();
     const attempt = test.context.submitLogin({ preventDefault() {} });

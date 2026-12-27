@@ -10,7 +10,16 @@ export class SmtpError extends Error {
 }
 
 function base64(value) {
-  return btoa(String.fromCharCode(...encoder.encode(value)));
+  const bytes = encoder.encode(value);
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function wrapBase64(value) {
+  return base64(value).match(/.{1,76}/g)?.join('\r\n') ?? '';
 }
 
 // Socket reads can split a line or include parts of the next reply.
@@ -43,7 +52,7 @@ function readReplies(reader) {
   };
 }
 
-async function submit(socket, { from, to, password, subject, text, messageId, date }) {
+async function submit(socket, { from, to, password, subject, text, html, messageId, date }) {
   await socket.opened;
   const reader = socket.readable.getReader();
   const writer = socket.writable.getWriter();
@@ -81,18 +90,47 @@ async function submit(socket, { from, to, password, subject, text, messageId, da
     await command('sender', `MAIL FROM:<${from}>`, 250);
     await command('recipient', `RCPT TO:<${to}>`, 250, 251);
     await command('message data', 'DATA', 354);
-    const body = base64(text).match(/.{1,76}/g)?.join('\r\n') ?? '';
-    const message = [
+    const headers = [
       `From: Savepoint <${from}>`,
       `To: <${to}>`,
       `Subject: =?UTF-8?B?${base64(subject)}?=`,
       `Date: ${date.toUTCString()}`,
       `Message-ID: <${messageId}@${domain}>`,
       'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset=UTF-8',
-      'Content-Transfer-Encoding: base64',
-      '', body, '.',
-    ].join('\r\n');
+    ];
+    let messageLines;
+    if (typeof html === 'string' && html.length > 0) {
+      const safeId = String(messageId).replace(/[^a-z0-9]/gi, '') || 'alt';
+      const boundary = `sp-${safeId}`;
+      messageLines = [
+        ...headers,
+        `Content-Type: multipart/alternative; boundary="${boundary}"`,
+        '',
+        `--${boundary}`,
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        wrapBase64(text),
+        '',
+        `--${boundary}`,
+        'Content-Type: text/html; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        wrapBase64(html),
+        `--${boundary}--`,
+        '.',
+      ];
+    } else {
+      messageLines = [
+        ...headers,
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
+        '',
+        wrapBase64(text),
+        '.',
+      ];
+    }
+    const message = messageLines.join('\r\n');
     await command('message acceptance', message, 250);
   } finally {
     writer.releaseLock();
@@ -100,7 +138,7 @@ async function submit(socket, { from, to, password, subject, text, messageId, da
   }
 }
 
-export async function sendSmtp(connect, { host, from, to, password, subject, text,
+export async function sendSmtp(connect, { host, from, to, password, subject, text, html,
   messageId = crypto.randomUUID(), date = new Date() }) {
   if (!mailbox.test(from) || !mailbox.test(to)) throw new SmtpError('invalid address');
   const socket = connect({ hostname: host, port: 465 }, { secureTransport: 'on' });
@@ -110,7 +148,7 @@ export async function sendSmtp(connect, { host, from, to, password, subject, tex
     timer = setTimeout(() => reject(new SmtpError('timeout')), 8000);
   });
   try {
-    await Promise.race([submit(socket, { from, to, password, subject, text, messageId, date }), deadline]);
+    await Promise.race([submit(socket, { from, to, password, subject, text, html, messageId, date }), deadline]);
   } catch (error) {
     throw error instanceof SmtpError ? error : new SmtpError('connection');
   } finally {
