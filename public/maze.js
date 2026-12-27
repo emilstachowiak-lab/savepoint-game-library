@@ -50,11 +50,10 @@
     const integer = limit => Math.floor(random() * limit);
     const open = (x, y) => maze[y]?.[x] === 0;
 
-    // Select one of the classic Windows 95 3D Maze texture sets (brick, stone castle, wood).
+    // Always default to the original Windows 95 3D Maze red-brick palette.
+    // Alternate palettes are used only when explicitly requested via options.style.
     const styleNames = ['brick', 'stone', 'wood'];
-    const style = styleNames.includes(options?.style)
-      ? options.style
-      : styleNames[integer(styleNames.length)];
+    const style = styleNames.includes(options?.style) ? options.style : 'brick';
     const fogColor = style === 'stone' ? [18, 22, 28]
       : style === 'wood' ? [22, 16, 10]
       : [22, 16, 15];
@@ -96,7 +95,7 @@
       const data = new Uint8ClampedArray(textureSize * textureSize * 3);
       for (let y = 0; y < textureSize; y += 1) {
         for (let x = 0; x < textureSize; x += 1) {
-          const noise = (random() - 0.5) * 34;
+          const noise = (random() - 0.5) * 38;
           let color;
           if (kind === 'wall') {
             if (style === 'stone') {
@@ -118,7 +117,7 @@
               const mortar = brickY < 3 || brickX < 3;
               const edge = brickY < 5 || brickX < 5 || brickY > 29 || brickX > 61;
               color = mortar ? [210 + noise, 206 + noise, 195 + noise]
-                : [139 + noise - (edge ? 24 : 0), 14 + noise * 0.24, 10 + noise * 0.19];
+                : [139 + noise - (edge ? 24 : 0), 12 + noise * 0.24, 8 + noise * 0.19];
             }
           } else if (kind === 'ceiling') {
             const seam = x % 32 === 0 || y % 32 === 0;
@@ -126,8 +125,8 @@
               ? (seam ? 66 : 112 + noise * 0.9)
               : style === 'wood'
                 ? (seam ? 76 : 132 + noise * 0.8)
-                : (seam ? 116 : 193 + noise * 1.25);
-            color = style === 'wood' ? [base, base * 0.88, base * 0.72] : [base, base + 1, base - 1];
+                : (seam ? 116 : 193 + noise * 1.35);
+            color = style === 'wood' ? [base, base * 0.88, base * 0.72] : [base, base + 1, base - 2];
           } else {
             if (style === 'stone') {
               const tile = (x % 32 < 2 || y % 32 < 2) ? -22 : 0;

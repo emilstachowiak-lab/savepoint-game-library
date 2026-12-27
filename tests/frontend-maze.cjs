@@ -112,6 +112,23 @@ function assertOpaqueFrame(test) {
   assert.notEqual(wood.hash(), test.hash(), 'Wood texture set must differ from red brick');
   stone.renderer.destroy();
   wood.renderer.destroy();
+
+  // Default initialization without an explicit style must ALWAYS render the
+  // original Windows 95 red-brick walls regardless of seed.
+  for (let trial = 1; trial <= 12; trial += 1) {
+    const defaultRun = mazeHarness({ createOptions: { seed: 100003 * trial } });
+    let trialRed = 0, trialGray = 0, trialGold = 0;
+    const trialPixels = defaultRun.pixels();
+    for (let offset = 0; offset < trialPixels.length; offset += 4) {
+      const [r, g, b] = trialPixels.subarray(offset, offset + 3);
+      if (r > 50 && r > g * 2 && r > b * 2) trialRed += 1;
+      if (r > 70 && Math.abs(r - g) < 5 && Math.abs(r - b) < 6) trialGray += 1;
+      if (r > g * 1.1 && g > b * 1.3 && g > 35) trialGold += 1;
+    }
+    assert(trialRed > 1000 && trialGray > 1000 && trialGold > 1000,
+      `Default maze seed #${trial} must always render original red bricks, gray ceiling and golden floor`);
+    defaultRun.renderer.destroy();
+  }
   const allocations = test.drawing.allocations.length;
   test.drawing.clear();
   assert.equal(test.renderer.resize(), true);
