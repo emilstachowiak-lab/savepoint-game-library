@@ -1888,11 +1888,19 @@ async function submitLogin(event) {
     captchaSolution = null;
     captchaSolvePromise = null;
     requestSent = true;
+    let activeTheme = '';
+    if (typeof document !== 'undefined') {
+      activeTheme = document.documentElement?.dataset?.theme || '';
+    }
+    if (!activeTheme && typeof localStorage !== 'undefined') {
+      try { activeTheme = localStorage.getItem('savepoint-theme-v1') || ''; } catch {}
+    }
     const credentials = {
       action: 'login',
       username: $('loginUsername').value,
       password: $('loginPassword').value,
       website: $('websiteField').value,
+      ...(activeTheme ? { theme: activeTheme } : {}),
       captcha: challenge.provider === 'turnstile'
         ? { token: solution }
         : { nonce: challenge.nonce, solution }

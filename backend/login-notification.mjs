@@ -1,4 +1,5 @@
 import { readBounded } from './http.mjs';
+import { buildLoginEmail } from './login-email-templates.mjs';
 import { sendSmtp, SmtpError } from './smtp.mjs';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -37,7 +38,14 @@ async function sendByEmailApi(env, message, fetchResponse) {
 }
 
 export async function notifyLogin(env, username, ip, time, {
-  smtp = sendBySmtp, fetchResponse = fetch, delay = pause,
+  theme,
+  language,
+  location,
+  device,
+  appUrl,
+  smtp = sendBySmtp,
+  fetchResponse = fetch,
+  delay = pause,
 } = {}) {
   const from = env.MAIL_FROM?.trim();
   const to = env.MAIL_TO?.trim();
@@ -48,12 +56,22 @@ export async function notifyLogin(env, username, ip, time, {
 
   const date = new Date(time * 1000);
   const messageId = crypto.randomUUID();
-  const localDate = new Intl.DateTimeFormat('pl-PL', {
-    timeZone: 'Europe/Warsaw', dateStyle: 'long', timeStyle: 'long',
-  }).format(date);
+  const rendered = buildLoginEmail({
+    username,
+    ip,
+    time: date,
+    theme,
+    language,
+    location,
+    device,
+    appUrl,
+  });
   const message = {
-    from, to, subject: 'Savepoint — udane logowanie',
-    text: `Udane logowanie do Savepoint.\nKonto: ${username}\nCzas: ${localDate}\nAdres IP: ${ip}`,
+    from,
+    to,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
   };
   let outcome;
   for (const wait of [0, 600, 1500]) {

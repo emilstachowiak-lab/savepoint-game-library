@@ -1,4 +1,5 @@
-import { check, encoder, fail, failedCheck, hex, now, randomId, readBounded, sha256, sql, validText } from './http.mjs';
+import { check, encoder, fail, failedCheck, hex, language as requestLanguage, now, randomId, readBounded, sha256, sql, validText } from './http.mjs';
+import { describeDevice, describeLocation } from './login-email-templates.mjs';
 import { notifyLogin } from './login-notification.mjs';
 
 const cookieName = 'savepoint_cf_session_v1';
@@ -282,6 +283,12 @@ export async function login({ db, request, url, env, context, body, listGames, p
     if (failedCheck(error)) fail(409, 'session_unavailable');
     throw error;
   }
-  context.waitUntil(notifyLogin(env, env.APP_USERNAME, ip, issued));
+  context.waitUntil(notifyLogin(env, env.APP_USERNAME, ip, issued, {
+    theme: body.theme,
+    language: body.language || requestLanguage(request).lang,
+    location: describeLocation(request.cf),
+    device: describeDevice(request.headers.get('User-Agent')),
+    appUrl: env.APP_ORIGIN || url.origin,
+  }));
   return { games, session, cookie: `${cookieName}=${value}; ${secureAttributes}` };
 }
