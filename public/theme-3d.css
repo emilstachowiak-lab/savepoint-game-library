@@ -1008,12 +1008,32 @@ html[data-theme="3d"] #threeDBackground:is([data-scene="pipes"], [data-scene="ma
   background-color: #000;
 }
 
+html[data-theme="3d"] #threeDBackground[data-scene="matrix"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 3px);
+}
+
 html[data-theme="3d"] #threeDBackground[data-scene="clock"] {
   background-color: #100e1c;
 }
 
 html[data-theme="3d"] #threeDBackground[data-scene="light-cycle"] {
   background-color: #080d13;
+}
+
+html[data-theme="3d"] #threeDBackground[data-scene="saturn"] {
+  background-color: #050814;
+}
+
+html[data-theme="3d"] #threeDBackground[data-scene="dream-swirl"] {
+  background-color: #e6ecf4;
+}
+
+html[data-theme="3d"] #threeDBackground[data-scene="afterdark"] {
+  background-color: #7d8bad;
 }
 
 html[data-theme="3d"] #threeDBackground .three-d-aero {

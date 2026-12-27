@@ -132,11 +132,47 @@ html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) b
   background-attachment: fixed;
   font-family: var(--mac-font);
 }
-html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(#xmbBackground, .background-motion-control) { display: none; }
+html:is([data-theme="platinum"], [data-theme="aqua"]) :is(#xmbBackground, .background-motion-control) { display: none; }
+html[data-theme="mountain"] #xmbBackground { display: none; }
+html[data-theme="mountain"] #appShell .background-motion-control { display: inline-flex; }
 html:is([data-theme="platinum"], [data-theme="aqua"], [data-theme="mountain"]) :is(button, input, select, a):focus-visible { outline-color: var(--lime); }
 
+/* Gentle breathing Northern Lights overlay for Mountain Lion; respects motion toggle. */
+html[data-theme="mountain"] body::before {
+  position: fixed;
+  inset: -8% -10% 18%;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background:
+    radial-gradient(ellipse 68% 36% at 24% 26%, rgba(86, 232, 186, 0.22), transparent 68%),
+    radial-gradient(ellipse 62% 38% at 74% 34%, rgba(132, 146, 255, 0.22), transparent 66%),
+    radial-gradient(ellipse 58% 34% at 48% 48%, rgba(214, 114, 240, 0.16), transparent 68%);
+  mix-blend-mode: screen;
+  animation: mountain-aurora-drift 22s ease-in-out infinite alternate;
+}
+
+html[data-theme="mountain"][data-background-motion="off"] body::before {
+  animation-play-state: paused;
+}
+
+@keyframes mountain-aurora-drift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(1); opacity: 0.56; }
+  50% { transform: translate3d(2%, 2%, 0) scale(1.06); opacity: 0.92; }
+  100% { transform: translate3d(-1%, 3%, 0) scale(1.02); opacity: 0.68; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="mountain"]:not([data-background-motion="on"]) body::before {
+    animation-play-state: paused;
+  }
+}
+
 /* Aqua's broad desktop folds stay behind the opaque application surfaces. */
-html[data-theme="aqua"] body::before, html[data-theme="aqua"] body::after {
+html[data-theme="aqua"][data-theme-background="default"] body::before,
+html[data-theme="aqua"][data-theme-background="default"] body::after,
+html[data-theme="aqua"]:not([data-theme-background]) body::before,
+html[data-theme="aqua"]:not([data-theme-background]) body::after {
   position: fixed;
   inset: 0;
   z-index: -1;

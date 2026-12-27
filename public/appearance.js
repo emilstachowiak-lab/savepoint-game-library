@@ -4,6 +4,8 @@
   'use strict';
   const THEME_KEY = 'savepoint-theme-v1';
   const MOTION_KEY = 'savepoint-background-motion-v1';
+  const AERO_BOKEH_KEY = 'savepoint-aero-bokeh-v1';
+  const MATRIX_TONE_KEY = 'savepoint-matrix-tone-v1';
   const GRID_MOTION_KEY = 'savepoint-grid-background-motion-v1';
   const THREE_D_BACKGROUND_KEY = 'savepoint-3d-background-v1';
   const THREE_D_MOTION_KEY = 'savepoint-3d-background-motion-v1';
@@ -12,6 +14,7 @@
   const DOS_BACKGROUND_KEY = 'savepoint-dos-background-v1';
   const WIN311_SCHEME_KEY = 'savepoint-win311-scheme-v1';
   const WIN311_WALLPAPER_KEY = 'savepoint-win311-wallpaper-v1';
+  const THEME_BG_KEY_PREFIX = 'savepoint-theme-bg-';
   const RENDERER_IDLE_TIMEOUT_MS = 30000;
   const root = document.documentElement;
   const macThemes = ['platinum', 'aqua', 'mountain'];
@@ -24,12 +27,63 @@
   const consoleThemeKeys = Object.keys(consoleThemes);
   const themes = ['aero', 'luna', 'classic', 'classic2', 'classic3', ...macThemes, ...additionalThemes, ...consoleThemeKeys, '3d', 'grid'];
   const normalizeTheme = value => themes.includes(value) ? value : 'aero';
-  const threeDBackgrounds = ['original', 'aero', 'aquarium', 'maze', 'pipes', 'clock', 'matrix', 'light-cycle'];
+
+  const extraSceneCatalog = {
+    starfield: { pl: 'Pole Gwiazd 3D', en: '3D Starfield' },
+    mystify: { pl: 'Mystify (Wielokąty)', en: 'Mystify (Polygons)' },
+    afterdark: { pl: 'Latające Tostery', en: 'Flying Toasters' },
+    'frutiger-aurora': { pl: 'Zorza Frutiger', en: 'Frutiger Aurora' },
+    'gc-cubes': { pl: 'Sześciany 3D (GC)', en: '3D Cubes (GC)' },
+    'xbox-reactor': { pl: 'Reaktor Plazmowy (X)', en: 'Plasma Reactor (X)' },
+    'dream-swirl': { pl: 'Opalizujące Sfery (Dream)', en: 'Iridescent Spheres (Dream)' },
+    synthwave: { pl: 'Horyzont Synthwave', en: 'Synthwave Horizon' },
+    'crt-radar': { pl: 'Oscyloskop CRT', en: 'CRT Oscilloscope' },
+    'silk-dust': { pl: 'Ciemny Jedwab i Pyłek', en: 'Dark Silk & Dust' }
+  };
+  const extraSceneIds = Object.keys(extraSceneCatalog);
+
+  const threeDBackgrounds = [
+    'original', 'aero', 'aquarium', 'maze', 'pipes', 'clock', 'saturn', 'matrix', 'light-cycle',
+    ...extraSceneIds
+  ];
   const normalizeThreeDBackground = value => threeDBackgrounds.includes(value) ? value : 'original';
+
+  const classicBackgrounds = ['classic', 'maze', 'starfield', 'mystify'];
+  const normalizeClassicBackground = value => classicBackgrounds.includes(value) ? value : 'classic';
+  const classic3Backgrounds = ['classic', 'pipes', 'starfield'];
+  const normalizeClassic3Background = value => classic3Backgrounds.includes(value) ? value : 'classic';
+  const dosBackgrounds = ['classic', 'matrix', 'crt-radar', 'starfield'];
+  const normalizeDosBackground = value => dosBackgrounds.includes(value) ? value : 'classic';
+
+  // Per-theme optional extra backgrounds shown via the shared data-theme-background picker.
+  const themeExtraOptions = {
+    aero: [{ value: 'default', pl: 'Wstęgi Aero', en: 'Aero ribbons' }, { value: 'frutiger-aurora', ...extraSceneCatalog['frutiger-aurora'] }],
+    classic2: [{ value: 'default', pl: 'Classic 2', en: 'Classic 2' }, { value: 'starfield', ...extraSceneCatalog.starfield }, { value: 'mystify', ...extraSceneCatalog.mystify }],
+    platinum: [{ value: 'default', pl: 'Platinum', en: 'Platinum' }, { value: 'afterdark', ...extraSceneCatalog.afterdark }],
+    aqua: [{ value: 'default', pl: 'Aqua', en: 'Aqua' }, { value: 'frutiger-aurora', ...extraSceneCatalog['frutiger-aurora'] }],
+    liquidglass: [{ value: 'default', pl: 'Liquid Glass', en: 'Liquid Glass' }, { value: 'frutiger-aurora', ...extraSceneCatalog['frutiger-aurora'] }],
+    oldlinux: [{ value: 'default', pl: 'Old Linux', en: 'Old Linux' }, { value: 'crt-radar', ...extraSceneCatalog['crt-radar'] }],
+    longhorn: [{ value: 'default', pl: 'Longhorn', en: 'Longhorn' }, { value: 'frutiger-aurora', ...extraSceneCatalog['frutiger-aurora'] }],
+    win311: [{ value: 'default', pl: 'Tapeta 3.11', en: '3.11 Wallpaper' }, { value: 'mystify', ...extraSceneCatalog.mystify }],
+    p2: [{ value: 'default', pl: 'Zegar 3D', en: '3D Clock' }, { value: 'silk-dust', ...extraSceneCatalog['silk-dust'] }],
+    dream: [{ value: 'default', pl: 'Dream', en: 'Dream' }, { value: 'dream-swirl', ...extraSceneCatalog['dream-swirl'] }],
+    gc: [{ value: 'default', pl: 'GC', en: 'GC' }, { value: 'gc-cubes', ...extraSceneCatalog['gc-cubes'] }],
+    play: [{ value: 'default', pl: 'Like to Play', en: 'Like to Play' }, { value: 'silk-dust', ...extraSceneCatalog['silk-dust'] }],
+    x: [{ value: 'default', pl: 'X (Statyczne)', en: 'X (Static)' }, { value: 'xbox-reactor', ...extraSceneCatalog['xbox-reactor'] }],
+    saturn: [{ value: 'default', pl: 'Saturn Orbit', en: 'Saturn Orbit' }, { value: 'starfield', ...extraSceneCatalog.starfield }],
+    grid: [{ value: 'default', pl: 'Light Cycle', en: 'Light Cycle' }, { value: 'synthwave', ...extraSceneCatalog.synthwave }]
+  };
+
+  // Static themes enhanced with subtle CSS motion that honor the motion toggle.
+  const ambientCssMotionThemes = new Set(['mountain', 'liquidglass', 'p1', 'dream', 'x', 'x360']);
+
   const win311Schemes = ['default', 'azure', 'ocean', 'hotdog'];
   const normalizeWin311Scheme = value => win311Schemes.includes(value) ? value : 'default';
-  const win311Wallpapers = ['argyle', 'tartan', 'solid', 'checker'];
+  const win311Wallpapers = ['argyle', 'tartan', 'solid', 'checker', 'brick', 'rivets', 'zigzag', 'weave'];
   const normalizeWin311Wallpaper = value => win311Wallpapers.includes(value) ? value : 'argyle';
+  const matrixTones = ['green', 'amber', 'custom'];
+  const normalizeMatrixTone = value => matrixTones.includes(value) ? value : 'green';
+
   // Blocked browser storage must not prevent appearance changes in this page.
   function readPreference(key) {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -37,12 +91,29 @@
   function savePreference(key, value) {
     try { localStorage.setItem(key, value); } catch {}
   }
+
+  function themeBgKey(themeKey) {
+    return `${THEME_BG_KEY_PREFIX}${themeKey}-v1`;
+  }
+  function normalizeThemeBackground(themeKey, value) {
+    const options = themeExtraOptions[themeKey];
+    if (!options) return 'default';
+    return options.some(opt => opt.value === value) ? value : 'default';
+  }
+
   let theme = normalizeTheme(readPreference(THEME_KEY));
-  let classicBackground = readPreference(CLASSIC_BACKGROUND_KEY) === 'maze' ? 'maze' : 'classic';
-  let classic3Background = readPreference(CLASSIC3_BACKGROUND_KEY) === 'pipes' ? 'pipes' : 'classic';
-  let dosBackground = readPreference(DOS_BACKGROUND_KEY) === 'matrix' ? 'matrix' : 'classic';
+  let classicBackground = normalizeClassicBackground(readPreference(CLASSIC_BACKGROUND_KEY));
+  let classic3Background = normalizeClassic3Background(readPreference(CLASSIC3_BACKGROUND_KEY));
+  let dosBackground = normalizeDosBackground(readPreference(DOS_BACKGROUND_KEY));
   let win311Scheme = normalizeWin311Scheme(readPreference(WIN311_SCHEME_KEY));
   let win311Wallpaper = normalizeWin311Wallpaper(readPreference(WIN311_WALLPAPER_KEY));
+  let aeroBokeh = readPreference(AERO_BOKEH_KEY) === 'off' ? 'off' : 'on';
+  let matrixTone = normalizeMatrixTone(readPreference(MATRIX_TONE_KEY));
+  const themeBackgrounds = {};
+  for (const key of Object.keys(themeExtraOptions)) {
+    themeBackgrounds[key] = normalizeThemeBackground(key, readPreference(themeBgKey(key)));
+  }
+
   const savedMotion = readPreference(MOTION_KEY);
   // Follow the system motion setting until the user saves an explicit choice.
   let motionPreference = ['on', 'off'].includes(savedMotion) ? savedMotion : null;
@@ -64,9 +135,22 @@
     if (usesThreeDBackground()) return motionEnabled(threeDMotionPreference);
     return motionEnabled();
   }
+  function currentThemeBackground() {
+    return themeExtraOptions[theme] ? (themeBackgrounds[theme] || 'default') : 'default';
+  }
+  function requestedExtraScene() {
+    if (theme === 'classic' && extraSceneIds.includes(classicBackground)) return classicBackground;
+    if (theme === 'classic3' && extraSceneIds.includes(classic3Background)) return classic3Background;
+    if (theme === 'dos' && extraSceneIds.includes(dosBackground)) return dosBackground;
+    const picked = currentThemeBackground();
+    if (picked !== 'default' && extraSceneIds.includes(picked)) return picked;
+    return '';
+  }
+
   function setThemeAttributes(displayedThreeD = threeDBackground) {
     root.dataset.theme = theme;
     root.dataset.threeDBackground = displayedThreeD;
+    root.dataset.themeBackground = currentThemeBackground();
     // The two families share component styles. Their palettes still match
     // individual theme keys and override the common styles in document order.
     if (additionalThemes.includes(theme)) root.dataset.themeFamily = 'additional';
@@ -76,11 +160,15 @@
 
   setThemeAttributes();
   root.dataset.backgroundMotion = currentMotionEnabled() ? 'on' : 'off';
+  root.dataset.aeroBokeh = aeroBokeh;
+  root.dataset.matrixTone = matrixTone;
   root.dataset.classicBackground = classicBackground;
   root.dataset.classic3Background = classic3Background;
   root.dataset.dosBackground = dosBackground;
   root.dataset.win311Scheme = win311Scheme;
   root.dataset.win311Wallpaper = win311Wallpaper;
+  root.dataset.extraBackground = requestedExtraScene() ? 'active' : 'off';
+
   // The script element supplies the versioned URLs for optional backgrounds.
   const backgroundScripts = document.currentScript?.dataset ?? {};
   const themeStyles = Array.from(document.querySelectorAll('link[data-theme-style]'));
@@ -155,6 +243,9 @@
     const consoleElements = document.querySelectorAll('.console-atmosphere, .console-window-caption, .console-navigation');
     const consoleNames = document.querySelectorAll('[data-console-theme-name]');
     const motionControls = document.querySelectorAll('input[data-background-motion]');
+    const aeroBokehControls = document.querySelectorAll('input[data-aero-bokeh]');
+    const matrixToneControls = document.querySelectorAll('select[data-matrix-tone]');
+    const themeBackgroundControls = document.querySelectorAll('select[data-theme-background]');
     const threeDControls = document.querySelectorAll('select[data-3d-background]');
     const threeDStatuses = document.querySelectorAll('[data-3d-background-status]');
     const mazeControls = document.querySelectorAll('select[data-classic-background]');
@@ -178,6 +269,8 @@
     const saturnCanvas = document.getElementById('saturnOrbitCanvas');
     const matrixStage = document.getElementById('matrixBackground');
     const matrixCanvas = document.getElementById('matrixCanvas');
+    const extraStage = document.getElementById('extraBackground');
+    const extraCanvas = document.getElementById('extraBackgroundCanvas');
     let pageSuspended = false;
     let disposed = false;
     let lightCycleWatchingViewport = false;
@@ -185,6 +278,7 @@
     let threeDLoading = false;
     let threeDModuleFailed = false;
     let failedThreeDSelection = aquariumStyleFailed && usesThreeDAquarium() ? 'aquarium' : '';
+    let activeExtraSceneId = '';
 
     const maze = createCanvasBackground(mazeStage, mazeCanvas, 'SavepointMaze', backgroundScripts.maze);
     const pipes = createCanvasBackground(pipesStage, pipesCanvas, 'SavepointPipes', backgroundScripts.pipes);
@@ -206,13 +300,27 @@
         });
       }
     );
-    const matrix = createCanvasBackground(matrixStage, matrixCanvas, 'SavepointMatrix', backgroundScripts.matrix);
+    const matrix = createCanvasBackground(
+      matrixStage, matrixCanvas, 'SavepointMatrix', backgroundScripts.matrix,
+      (renderer, active, playing) => {
+        renderer.setTone?.(matrixTone, root.style.getPropertyValue?.('--dos-classic-color')?.trim() || root.style['--dos-classic-color']);
+        renderer.setPlaying(active && playing && document.hidden !== true && !pageSuspended);
+      }
+    );
     const lightCycle = createCanvasBackground(
       document.getElementById('lightCycleBackground'),
       document.getElementById('lightCycleCanvas'),
       'SavepointLightCycle', backgroundScripts.lightCycle
     );
-    const backgrounds = [maze, pipes, p2Clock, saturnOrbit, matrix, lightCycle];
+    const extraBg = createCanvasBackground(
+      extraStage, extraCanvas, 'SavepointExtraBackgrounds', backgroundScripts.extra,
+      (renderer, active, playing) => {
+        if (active && activeExtraSceneId) renderer.setScene?.(activeExtraSceneId);
+        renderer.setPlaying(active && playing && document.hidden !== true && !pageSuspended);
+      },
+      (factory, canvas, onFailure) => factory.create(canvas, activeExtraSceneId || 'starfield', onFailure)
+    );
+    const backgrounds = [maze, pipes, p2Clock, saturnOrbit, matrix, lightCycle, extraBg];
 
     function watchLightCycleViewport(active) {
       if (lightCycleWatchingViewport === active) return;
@@ -247,7 +355,7 @@
       const selection = usesThreeDBackground() && failedThreeDSelection !== threeDBackground ? threeDBackground : 'original';
       if (selection !== 'original' && !threeDScene && !threeDLoading && !threeDModuleFailed) {
         threeDLoading = true;
-        import('./theme-3d-backgrounds.mjs?v=20261223-audit-fixes').then(module => {
+        import('./theme-3d-backgrounds.mjs?v=20261227-backgrounds-1').then(module => {
           if (disposed) return;
           threeDScene = module.createThreeDBackground({
             stage: document.getElementById('threeDBackground'),
@@ -269,13 +377,16 @@
         visible: document.hidden !== true && !pageSuspended,
         playing
       });
+      if (selection === 'matrix' || selection === 'crt-radar') {
+        threeDScene?.refreshTone?.(matrixTone, root.style.getPropertyValue?.('--dos-classic-color')?.trim() || root.style['--dos-classic-color']);
+      }
     }
 
     function updateAnimation(renderer, active, playing) {
       renderer.setPlaying(active && playing && document.hidden !== true && !pageSuspended);
     }
 
-    function createCanvasBackground(stage, canvas, factoryName, scriptUrl, updateRenderer = updateAnimation) {
+    function createCanvasBackground(stage, canvas, factoryName, scriptUrl, updateRenderer = updateAnimation, customCreate = null) {
       let renderer = null;
       let failed = false;
       let observer = null;
@@ -329,7 +440,10 @@
         if (stage) stage.hidden = !available;
         if (available && !renderer) {
           try {
-            renderer = window[factoryName]?.create(canvas, onFailure) ?? null;
+            const factory = window[factoryName];
+            renderer = factory
+              ? (customCreate ? customCreate(factory, canvas, onFailure) : factory.create(canvas, onFailure)) ?? null
+              : null;
           } catch {
             failed = true;
           }
@@ -373,21 +487,25 @@
         destroyRenderer();
       }
 
-      return { prepare, resize, update, observe, dispose,
+      return {
+        prepare, resize, update, observe, dispose,
         retryDownload() { downloadFailed = false; },
         get failed() { return failed || downloadFailed; },
-        get rendererFailed() { return failed; },
+        get rendererFailed() { return failed; }
       };
     }
 
-    function updateThemeControls(playing, displayedClassic, displayedClassic3, displayedDos, displayedThreeD) {
+    function updateThemeControls(playing, displayedClassic, displayedClassic3, displayedDos, displayedThreeD, extraActive) {
       setThemeAttributes(displayedThreeD);
       root.dataset.backgroundMotion = playing ? 'on' : 'off';
+      root.dataset.aeroBokeh = aeroBokeh;
+      root.dataset.matrixTone = matrixTone;
       root.dataset.classicBackground = displayedClassic;
       root.dataset.classic3Background = displayedClassic3;
       root.dataset.dosBackground = displayedDos;
       root.dataset.win311Scheme = win311Scheme;
       root.dataset.win311Wallpaper = win311Wallpaper;
+      root.dataset.extraBackground = extraActive ? 'active' : 'off';
       for (const control of themeControls) control.value = theme;
       const warning = document.getElementById('themeLoadWarning');
       if (warning) warning.hidden = !failedTheme;
@@ -405,11 +523,37 @@
       const active = theme === themeKey;
       for (const control of controls) {
         control.value = displayed;
-        control.querySelector(`option[value="${option}"]`).disabled = background.rendererFailed;
+        const primaryOpt = control.querySelector(`option[value="${option}"]`);
+        if (primaryOpt) primaryOpt.disabled = background.rendererFailed;
         const label = control.closest(`.${themeKey}-background-control`);
         if (label) label.hidden = !active;
       }
       for (const status of statuses) status.hidden = !(active && saved === option && background.failed);
+    }
+
+    function syncThemeBackgroundSelect() {
+      const options = themeExtraOptions[theme] || null;
+      const isEn = (root.getAttribute('lang') || '').toLowerCase() === 'en';
+      for (const control of themeBackgroundControls) {
+        const label = control.closest('.theme-background-control');
+        if (!options) {
+          if (label) label.hidden = true;
+          continue;
+        }
+        if (label) label.hidden = false;
+        const signature = options.map(o => `${o.value}:${isEn ? o.en : o.pl}`).join('|');
+        if (control.dataset.optionsSignature !== signature) {
+          control.replaceChildren();
+          for (const opt of options) {
+            const optionEl = document.createElement('option');
+            optionEl.value = opt.value;
+            optionEl.textContent = isEn ? opt.en : opt.pl;
+            control.append(optionEl);
+          }
+          control.dataset.optionsSignature = signature;
+        }
+        control.value = currentThemeBackground();
+      }
     }
 
     function updateMotionControls(playing, hasAnimatedDesktop) {
@@ -417,6 +561,20 @@
         control.checked = playing;
         const label = control.closest('.background-motion-control');
         if (label) label.hidden = theme !== 'aero' && theme !== 'luna' && !hasAnimatedDesktop;
+      }
+      const showBokeh = (theme === 'aero' && currentThemeBackground() === 'default')
+        || (theme === '3d' && threeDBackground === 'aero' && failedThreeDSelection !== 'aero');
+      for (const control of aeroBokehControls) {
+        control.checked = aeroBokeh === 'on';
+        const label = control.closest('.aero-bokeh-control');
+        if (label) label.hidden = !showBokeh;
+      }
+      const showMatrixTone = (theme === 'dos' && (dosBackground === 'matrix' || dosBackground === 'crt-radar'))
+        || (theme === '3d' && (threeDBackground === 'matrix' || threeDBackground === 'crt-radar') && failedThreeDSelection !== threeDBackground);
+      for (const control of matrixToneControls) {
+        control.value = matrixTone;
+        const label = control.closest('.matrix-tone-control');
+        if (label) label.hidden = !showMatrixTone;
       }
     }
 
@@ -434,30 +592,42 @@
       if (disposed) return;
       loadThemeStyles();
       const playing = motionEnabled();
+      const extraScene = requestedExtraScene();
+      activeExtraSceneId = extraScene;
 
       // Prepare the canvases before publishing a background or its fallback.
+      const activeExtra = extraBg.prepare(Boolean(extraScene));
       const activeMatrix = matrix.prepare(theme === 'dos' && dosBackground === 'matrix');
-      const displayedDos = matrix.failed ? 'classic' : dosBackground;
-      const activeP2 = p2Clock.prepare(theme === 'p2');
-      const activeSaturn = saturnOrbit.prepare(theme === 'saturn' || theme === 'saturnjp');
+      const displayedDos = dosBackground === 'matrix' && matrix.failed
+        ? 'classic'
+        : extraSceneIds.includes(dosBackground) && extraBg.failed ? 'classic' : dosBackground;
+      const activeP2 = p2Clock.prepare(theme === 'p2' && currentThemeBackground() === 'default');
+      const activeSaturn = saturnOrbit.prepare(
+        (theme === 'saturn' && currentThemeBackground() === 'default') || theme === 'saturnjp'
+      );
       const activeMaze = maze.prepare(theme === 'classic' && classicBackground === 'maze');
-      const displayedClassic = maze.failed ? 'classic' : classicBackground;
+      const displayedClassic = classicBackground === 'maze' && maze.failed
+        ? 'classic'
+        : extraSceneIds.includes(classicBackground) && extraBg.failed ? 'classic' : classicBackground;
       const activePipes = pipes.prepare(theme === 'classic3' && classic3Background === 'pipes');
-      const displayedClassic3 = pipes.failed ? 'classic' : classic3Background;
-      const activeLightCycle = lightCycle.prepare(theme === 'grid');
+      const displayedClassic3 = classic3Background === 'pipes' && pipes.failed
+        ? 'classic'
+        : extraSceneIds.includes(classic3Background) && extraBg.failed ? 'classic' : classic3Background;
+      const activeLightCycle = lightCycle.prepare(theme === 'grid' && currentThemeBackground() === 'default');
       const gridPlaying = gridMotionEnabled();
       const currentMotion = currentMotionEnabled();
 
       const activeThreeDBackground = usesThreeDBackground() && failedThreeDSelection !== threeDBackground;
       const displayedThreeD = activeThreeDBackground ? threeDBackground : 'original';
 
-      updateThemeControls(currentMotion, displayedClassic, displayedClassic3, displayedDos, displayedThreeD);
+      updateThemeControls(currentMotion, displayedClassic, displayedClassic3, displayedDos, displayedThreeD, activeExtra);
       updateBackgroundPicker({ controls: mazeControls, statuses: mazeStatuses, themeKey: 'classic',
         option: 'maze', saved: classicBackground, displayed: displayedClassic, background: maze });
       updateBackgroundPicker({ controls: pipesControls, statuses: pipesStatuses, themeKey: 'classic3',
         option: 'pipes', saved: classic3Background, displayed: displayedClassic3, background: pipes });
       updateBackgroundPicker({ controls: dosControls, statuses: matrixStatuses, themeKey: 'dos',
         option: 'matrix', saved: dosBackground, displayed: displayedDos, background: matrix });
+      syncThemeBackgroundSelect();
       for (const control of win311SchemeControls) {
         control.value = win311Scheme;
         const label = control.closest('.win311-scheme-control');
@@ -466,7 +636,7 @@
       for (const control of win311WallpaperControls) {
         control.value = win311Wallpaper;
         const label = control.closest('.win311-wallpaper-control');
-        if (label) label.hidden = theme !== 'win311';
+        if (label) label.hidden = theme !== 'win311' || currentThemeBackground() !== 'default';
       }
       for (const control of threeDControls) {
         control.value = displayedThreeD;
@@ -474,11 +644,13 @@
         if (label) label.hidden = theme !== '3d';
       }
       updateThreeDStatus();
+      const hasCssAmbient = ambientCssMotionThemes.has(theme) && currentThemeBackground() === 'default';
       updateMotionControls(currentMotion,
-        activePipes || activeMaze || activeP2 || activeSaturn || activeMatrix || activeLightCycle || activeThreeDBackground);
+        activePipes || activeMaze || activeP2 || activeSaturn || activeMatrix || activeLightCycle
+        || activeThreeDBackground || activeExtra || hasCssAmbient);
       // This controller owns only Aero's original picker. The shared static
       // desktop color/reset controls are owned by static-background-colors.js.
-      if (colorControl) colorControl.hidden = theme !== 'aero';
+      if (colorControl) colorControl.hidden = !(theme === 'aero' && currentThemeBackground() === 'default');
       updateAquarium(playing);
 
       maze.update(activeMaze, playing);
@@ -487,6 +659,7 @@
       saturnOrbit.update(activeSaturn, playing);
       matrix.update(activeMatrix, playing);
       lightCycle.update(activeLightCycle, gridPlaying);
+      extraBg.update(activeExtra, theme === 'grid' ? gridPlaying : playing);
       watchLightCycleViewport(activeLightCycle);
       updateThreeDBackground(currentMotion);
       document.dispatchEvent(new Event('savepoint:themechange'));
@@ -525,6 +698,16 @@
         refresh();
       });
     }
+    for (const control of themeBackgroundControls) {
+      control.addEventListener('change', () => {
+        if (!themeExtraOptions[theme]) return;
+        const next = normalizeThemeBackground(theme, control.value);
+        themeBackgrounds[theme] = next;
+        savePreference(themeBgKey(theme), next);
+        extraBg.retryDownload();
+        refresh();
+      });
+    }
     // These console-style controls reuse the collection's existing actions.
     // They neither submit data nor change authentication or saved game records.
     for (const control of document.querySelectorAll('[data-console-action]')) {
@@ -557,27 +740,44 @@
         refresh();
       });
     }
+    for (const control of aeroBokehControls) {
+      control.addEventListener('change', () => {
+        aeroBokeh = control.checked ? 'on' : 'off';
+        savePreference(AERO_BOKEH_KEY, aeroBokeh);
+        refresh();
+      });
+    }
+    for (const control of matrixToneControls) {
+      control.addEventListener('change', () => {
+        matrixTone = normalizeMatrixTone(control.value);
+        savePreference(MATRIX_TONE_KEY, matrixTone);
+        refresh();
+      });
+    }
     for (const control of mazeControls) {
       control.addEventListener('change', () => {
-        classicBackground = control.value === 'maze' ? 'maze' : 'classic';
+        classicBackground = normalizeClassicBackground(control.value);
         savePreference(CLASSIC_BACKGROUND_KEY, classicBackground);
         maze.retryDownload();
+        extraBg.retryDownload();
         refresh();
       });
     }
     for (const control of pipesControls) {
       control.addEventListener('change', () => {
-        classic3Background = control.value === 'pipes' ? 'pipes' : 'classic';
+        classic3Background = normalizeClassic3Background(control.value);
         savePreference(CLASSIC3_BACKGROUND_KEY, classic3Background);
         pipes.retryDownload();
+        extraBg.retryDownload();
         refresh();
       });
     }
     for (const control of dosControls) {
       control.addEventListener('change', () => {
-        dosBackground = control.value === 'matrix' ? 'matrix' : 'classic';
+        dosBackground = normalizeDosBackground(control.value);
         savePreference(DOS_BACKGROUND_KEY, dosBackground);
         matrix.retryDownload();
+        extraBg.retryDownload();
         refresh();
       });
     }
@@ -595,6 +795,12 @@
         win311Wallpaper = normalizeWin311Wallpaper(control.value);
         savePreference(WIN311_WALLPAPER_KEY, win311Wallpaper);
         refresh();
+      });
+    }
+    // Keep dynamic background options synchronized if language changes.
+    for (const langControl of document.querySelectorAll('[data-ui-language]')) {
+      langControl.addEventListener('change', () => {
+        setTimeout(syncThemeBackgroundSelect, 0);
       });
     }
     document.addEventListener('visibilitychange', refresh);
@@ -629,6 +835,8 @@
     addEventListener('resize', saturnOrbit.resize);
     matrix.observe();
     addEventListener('resize', matrix.resize);
+    extraBg.observe();
+    addEventListener('resize', extraBg.resize);
     refresh();
   }
 

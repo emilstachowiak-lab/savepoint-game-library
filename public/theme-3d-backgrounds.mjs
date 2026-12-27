@@ -4,9 +4,23 @@ const canvasScenes = {
   maze: ['maze', 'SavepointMaze'],
   pipes: ['pipes', 'SavepointPipes'],
   clock: ['p2', 'SavepointP2Clock'],
+  saturn: ['saturn', 'SavepointSaturn'],
   matrix: ['matrix', 'SavepointMatrix'],
   'light-cycle': ['lightCycle', 'SavepointLightCycle']
 };
+
+const extraScenes = new Set([
+  'starfield',
+  'mystify',
+  'afterdark',
+  'frutiger-aurora',
+  'gc-cubes',
+  'xbox-reactor',
+  'dream-swirl',
+  'synthwave',
+  'crt-radar',
+  'silk-dust'
+]);
 
 export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor, onFailure }) {
   const document = stage.ownerDocument;
@@ -19,14 +33,18 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
   let destroyed = false;
 
   function loadFactory(selection) {
-    const [scriptKey, factoryName] = canvasScenes[selection];
+    const isExtra = extraScenes.has(selection);
+    const [scriptKey, factoryName] = isExtra
+      ? ['extra', 'SavepointExtraBackgrounds']
+      : canvasScenes[selection];
+    const cacheKey = isExtra ? 'extra' : selection;
     const available = () => {
       const factory = browser[factoryName];
       return typeof factory?.create === 'function' ? factory : null;
     };
     const factory = available();
     if (factory) return Promise.resolve(factory);
-    if (pendingScripts.has(selection)) return pendingScripts.get(selection).promise;
+    if (pendingScripts.has(cacheKey)) return pendingScripts.get(cacheKey).promise;
     const scriptUrl = scripts?.[scriptKey];
     if (!scriptUrl) return Promise.resolve(null);
 
@@ -50,7 +68,7 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
       browser.clearTimeout(timeout);
       script.removeEventListener('load', onLoad);
       script.removeEventListener('error', onError);
-      pendingScripts.delete(selection);
+      pendingScripts.delete(cacheKey);
       if (result) {
         if (script.dataset) script.dataset.savepointScriptState = 'loaded';
       } else {
@@ -60,7 +78,7 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
       resolve(result);
     }
 
-    pendingScripts.set(selection, { promise, cancel: () => finish(null, true) });
+    pendingScripts.set(cacheKey, { promise, cancel: () => finish(null, true) });
     script.addEventListener('load', onLoad);
     script.addEventListener('error', onError);
     if (!existing) {
@@ -103,6 +121,7 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
     if (!current.renderer) return;
     try {
       if (current.selection === 'clock') current.renderer.setState({ active: state.visible, playing });
+      else if (current.selection === 'saturn') current.renderer.setState({ active: state.visible, playing, variant: 'bios' });
       else current.renderer.setPlaying(playing);
     } catch { reportFailure(current); }
   }
@@ -170,13 +189,18 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
       layer.className = 'three-d-aero';
       mountRenderer(current, layer, fail => browser.createEconomyXmb(layer, getAeroColor, fail), true);
     } else {
+      const isExtra = extraScenes.has(current.selection);
       loadFactory(current.selection).then(factory => {
         if (scene !== current) return;
         if (!factory) { reportFailure(current); return; }
         const canvas = document.createElement('canvas');
         canvas.className = 'three-d-background-canvas';
         canvas.width = canvas.height = 1;
-        mountRenderer(current, canvas, fail => factory.create(canvas, fail));
+        mountRenderer(
+          current,
+          canvas,
+          fail => isExtra ? factory.create(canvas, current.selection, fail) : factory.create(canvas, fail)
+        );
       }).catch(() => reportFailure(current));
     }
   }
@@ -184,7 +208,8 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
   return {
     setState({ selection, visible, playing }) {
       if (destroyed) return;
-      const next = selection === 'aero' || selection === 'aquarium' || Object.hasOwn(canvasScenes, selection)
+      const next = selection === 'aero' || selection === 'aquarium'
+        || Object.hasOwn(canvasScenes, selection) || extraScenes.has(selection)
         ? selection : 'original';
       const previous = state;
       state = { selection: next, visible: visible === true, playing: playing === true };
@@ -194,6 +219,14 @@ export function createThreeDBackground({ stage, aquarium, scripts, getAeroColor,
       }
       if (!previous.visible && state.visible && scene?.renderer) resize();
       refresh();
+    },
+    refreshTone(tone, customColor) {
+      if (destroyed || !scene?.renderer) return;
+      if (scene.selection === 'matrix' && typeof scene.renderer.setTone === 'function') {
+        try { scene.renderer.setTone(tone, customColor); } catch {}
+      } else if (scene.selection === 'crt-radar' && typeof scene.renderer.resize === 'function') {
+        try { scene.renderer.setScene?.('crt-radar'); } catch {}
+      }
     },
     retry() {
       failed = false;

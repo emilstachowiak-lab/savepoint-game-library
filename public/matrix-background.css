@@ -12,12 +12,21 @@
 
 #matrixBackground canvas { display: block; width: 100%; height: 100%; }
 
+/* Subtle CRT horizontal scanline overlay with zero per-frame JS overhead. */
+#matrixBackground::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0, 0, 0, 0.22) 2px 3px);
+}
+
 html:not([data-theme="dos"][data-dos-background="matrix"]) #matrixBackground {
   display: none;
 }
 
 /* The shared motion preference appears only for DOS's animated background. */
-html[data-theme="dos"][data-dos-background="matrix"] #appShell .background-motion-control {
+html[data-theme="dos"]:is([data-dos-background="matrix"], [data-dos-background="crt-radar"], [data-dos-background="starfield"]) #appShell .background-motion-control {
   display: inline-flex;
 }
 

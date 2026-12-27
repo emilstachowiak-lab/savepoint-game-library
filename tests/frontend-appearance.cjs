@@ -328,7 +328,7 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
     assert.equal(test.pipes.created, 0);
     assert(test.mazeBackgrounds.every(control => control.closest('.classic-background-control').hidden));
     assert(test.backgrounds.every(control => control.closest('.classic3-background-control').hidden));
-    assert(test.motions.every(control => control.closest('.background-motion-control').hidden));
+    assert(test.motions.every(control => control.closest('.background-motion-control').hidden === (name !== 'mountain')));
     assert.equal(test.query('#backgroundColorControl').hidden, true);
     assert.equal(test.context.localStorage.getItem(MAZE_BACKGROUND_KEY), 'maze');
     assert.equal(test.context.localStorage.getItem(BACKGROUND_KEY), 'pipes');
@@ -921,7 +921,7 @@ function appearanceHarness(entries = [], reduced = false, storageBlocked = false
     assert.equal(test.pipes.created, 0);
     assert(test.mazeBackgrounds.every(control => control.closest('.classic-background-control').hidden));
     assert(test.backgrounds.every(control => control.closest('.classic3-background-control').hidden));
-    assert(test.motions.every(control => control.closest('.background-motion-control').hidden));
+    assert(test.motions.every(control => control.closest('.background-motion-control').hidden === (name !== 'liquidglass')));
     test.seed([{ id: 'new-theme-demo', title: 'Synthetic game', platform: 'PS5', status: 'Do ogrania', edition: 'Fizyczne', coverUrl: '', createdAt: 1 }]);
     test.context.render();
     test.nodes.title.value = 'Unsaved theme draft';
@@ -1276,7 +1276,9 @@ function attachLightCycleFixture(test) {
   const lunaStyle = test.queryAll('link[data-theme-style]').find(link => link.dataset.themes === 'luna');
   const stage = test.nodes.threeDBackground;
   assert.deepEqual(chooser.querySelectorAll('option').map(option => option.value),
-    ['original', 'aero', 'aquarium', 'maze', 'pipes', 'clock', 'matrix', 'light-cycle']);
+    ['original', 'aero', 'aquarium', 'maze', 'pipes', 'clock', 'saturn', 'matrix', 'light-cycle',
+     'starfield', 'mystify', 'afterdark', 'frutiger-aurora', 'gc-cubes', 'xbox-reactor',
+     'dream-swirl', 'synthwave', 'crt-radar', 'silk-dust']);
   assert.equal(chooser.value, 'original');
   assert.equal(label.hidden, false);
   assert.equal(stage.hidden, true);

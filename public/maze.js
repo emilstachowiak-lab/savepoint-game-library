@@ -2,8 +2,9 @@
 (() => {
   'use strict';
 
-  // The scene is entirely local: seeded materials and corridors need no assets.
-  function createMazeBackground(canvas, onFailure) {
+  // The scene is entirely local: procedural Win 95 materials, randomized maze
+  // corridors, floating OpenGL polyhedron landmarks and soft distance fog.
+  function createMazeBackground(canvas, onFailure, options = {}) {
     let failureReported = false;
     function releaseBitmap() {
       try { canvas.width = 1; canvas.height = 1; } catch {}
@@ -22,10 +23,14 @@
     const mapSize = 17;
     const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]];
     const maze = Array.from({ length: mapSize }, () => Array(mapSize).fill(1));
-    let seed = 9801968;
+    const hasCustomSeed = Number.isInteger(options?.seed);
+    let seed = hasCustomSeed
+      ? (options.seed >>> 0) || 9801968
+      : (((Date.now() & 0xffffffff) ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 9801968;
     let width = 0;
     let height = 0;
     let image = null;
+    let zBuffer = null;
     let frame = null;
     let playing = false;
     let disposed = false;
@@ -45,6 +50,15 @@
     const integer = limit => Math.floor(random() * limit);
     const open = (x, y) => maze[y]?.[x] === 0;
 
+    // Select one of the classic Windows 95 3D Maze texture sets (brick, stone castle, wood).
+    const styleNames = ['brick', 'stone', 'wood'];
+    const style = styleNames.includes(options?.style)
+      ? options.style
+      : styleNames[integer(styleNames.length)];
+    const fogColor = style === 'stone' ? [18, 22, 28]
+      : style === 'wood' ? [22, 16, 10]
+      : [22, 16, 15];
+
     // Depth-first carving connects the interior cells without opening the outer
     // wall. An initial straight passage makes the first paused frame recognizable.
     const stack = [[1, 1], [3, 1], [5, 1], [7, 1]];
@@ -62,28 +76,71 @@
       stack.push([x + dx * 2, y + dy * 2]);
     }
 
-    // Reproducible noise gives brick, mortar, ceiling tiles and the golden floor
-    // their low-resolution material grain without network images or random flicker.
+    // Place floating OpenGL polyhedron landmarks in open corridors, including one
+    // visible down the opening hall and two deeper inside the maze.
+    const landmarks = [{ x: 5.5, y: 1.5, hue: 0 }];
+    const openCells = [];
+    for (let y = 3; y < mapSize - 1; y += 2) {
+      for (let x = 3; x < mapSize - 1; x += 2) {
+        if (maze[y][x] === 0) openCells.push([x + 0.5, y + 0.5]);
+      }
+    }
+    for (let pick = 0; pick < 3 && openCells.length; pick += 1) {
+      const idx = integer(openCells.length);
+      const [lx, ly] = openCells.splice(idx, 1)[0];
+      landmarks.push({ x: lx, y: ly, hue: (pick + 1) % 3 });
+    }
+
+    // Procedural materials produce brick/stone/wood walls, ceiling tiles and floor grain.
     function makeTexture(kind) {
       const data = new Uint8ClampedArray(textureSize * textureSize * 3);
       for (let y = 0; y < textureSize; y += 1) {
         for (let x = 0; x < textureSize; x += 1) {
-          const noise = (random() - 0.5) * 38;
+          const noise = (random() - 0.5) * 34;
           let color;
           if (kind === 'wall') {
-            const brickY = y % 32;
-            const brickX = (x + (Math.floor(y / 32) % 2) * 32) % 64;
-            const mortar = brickY < 3 || brickX < 3;
-            const edge = brickY < 5 || brickX < 5 || brickY > 29 || brickX > 61;
-            color = mortar ? [210 + noise, 206 + noise, 195 + noise]
-              : [139 + noise - (edge ? 24 : 0), 12 + noise * 0.24, 8 + noise * 0.19];
+            if (style === 'stone') {
+              const blockY = y % 32;
+              const blockX = (x + (Math.floor(y / 32) % 2) * 36) % 64;
+              const seam = blockY < 2 || blockX < 2;
+              const bevel = blockY < 5 || blockX < 5 ? 16 : (blockY > 28 || blockX > 60 ? -20 : 0);
+              const base = seam ? 56 + noise * 0.4 : 118 + bevel + noise * 0.9;
+              color = [base - 2, base + 2, base + 9];
+            } else if (style === 'wood') {
+              const plank = x % 32;
+              const seam = plank < 2 || (y % 64 === 0);
+              const wave = Math.sin((y + x * 0.4) * 0.16) * 14;
+              const base = seam ? 54 : 138 + wave + noise * 0.65;
+              color = [base, base * 0.67, base * 0.38];
+            } else {
+              const brickY = y % 32;
+              const brickX = (x + (Math.floor(y / 32) % 2) * 32) % 64;
+              const mortar = brickY < 3 || brickX < 3;
+              const edge = brickY < 5 || brickX < 5 || brickY > 29 || brickX > 61;
+              color = mortar ? [210 + noise, 206 + noise, 195 + noise]
+                : [139 + noise - (edge ? 24 : 0), 14 + noise * 0.24, 10 + noise * 0.19];
+            }
           } else if (kind === 'ceiling') {
             const seam = x % 32 === 0 || y % 32 === 0;
-            const base = seam ? 116 : 193 + noise * 1.35;
-            color = [base, base + 1, base - 2];
+            const base = style === 'stone'
+              ? (seam ? 66 : 112 + noise * 0.9)
+              : style === 'wood'
+                ? (seam ? 76 : 132 + noise * 0.8)
+                : (seam ? 116 : 193 + noise * 1.25);
+            color = style === 'wood' ? [base, base * 0.88, base * 0.72] : [base, base + 1, base - 1];
           } else {
-            const grain = noise + ((x + y) % 3 === 0 ? 9 : 0);
-            color = [177 + grain, 125 + grain * 0.77, 55 + grain * 0.46];
+            if (style === 'stone') {
+              const tile = (x % 32 < 2 || y % 32 < 2) ? -22 : 0;
+              const base = 98 + tile + noise * 0.8;
+              color = [base, base + 4, base + 8];
+            } else if (style === 'wood') {
+              const board = y % 16 < 2 ? -20 : 0;
+              const base = 112 + board + noise * 0.7;
+              color = [base, base * 0.66, base * 0.34];
+            } else {
+              const grain = noise + ((x + y) % 3 === 0 ? 9 : 0);
+              color = [177 + grain, 125 + grain * 0.77, 55 + grain * 0.46];
+            }
           }
           const offset = (y * textureSize + x) * 3;
           data[offset] = color[0]; data[offset + 1] = color[1]; data[offset + 2] = color[2];
@@ -145,8 +202,56 @@
       }
     }
 
+    function drawPolyhedron(pixels, landmark, dirX, dirY, planeX, planeY, focal, horizon) {
+      const relX = landmark.x - camera.x;
+      const relY = landmark.y - camera.y;
+      const invDet = 1 / (planeX * dirY - dirX * planeY || 1e-9);
+      const transformX = invDet * (dirY * relX - dirX * relY);
+      const transformY = invDet * (-planeY * relX + planeX * relY);
+      if (transformY <= 0.35 || transformY > 9.5) return;
+
+      const screenX = Math.floor((width / 2) * (1 + transformX / transformY));
+      const bob = Math.sin(elapsed * 2.1 + landmark.hue * 2) * (focal * 0.04 / transformY);
+      const screenY = Math.floor(horizon + bob);
+      const radius = Math.max(2, Math.floor((focal * 0.22) / transformY));
+      if (screenX + radius < 0 || screenX - radius >= width) return;
+
+      const spin = elapsed * 1.4 + landmark.hue * 1.7;
+      const fog = Math.exp(-transformY * 0.14);
+      const palettes = [
+        [92, 212, 255],
+        [255, 206, 92],
+        [176, 134, 255]
+      ];
+      const base = palettes[landmark.hue % palettes.length];
+      const minX = Math.max(0, screenX - radius);
+      const maxX = Math.min(width - 1, screenX + radius);
+      const minY = Math.max(0, screenY - radius);
+      const maxY = Math.min(height - 1, screenY + radius);
+
+      for (let x = minX; x <= maxX; x += 1) {
+        if (transformY >= zBuffer[x]) continue;
+        const nx = (x - screenX) / radius;
+        const absX = Math.abs(nx);
+        for (let y = minY; y <= maxY; y += 1) {
+          const ny = (y - screenY) / radius;
+          const diamond = absX + Math.abs(ny);
+          if (diamond > 1) continue;
+          // Faceted shading simulates a spinning OpenGL octahedron.
+          const facet = Math.sin(spin + (nx >= 0 ? 0.6 : -0.6)) * 0.25 + (ny < 0 ? 0.22 : -0.14);
+          const edge = diamond > 0.86 ? 0.35 : 0;
+          const shade = Math.max(0.25, Math.min(1.25, 0.78 + facet + edge));
+          const offset = (y * width + x) * 4;
+          pixels[offset] = Math.min(255, (base[0] * shade) * fog + fogColor[0] * (1 - fog));
+          pixels[offset + 1] = Math.min(255, (base[1] * shade) * fog + fogColor[1] * (1 - fog));
+          pixels[offset + 2] = Math.min(255, (base[2] * shade) * fog + fogColor[2] * (1 - fog));
+          pixels[offset + 3] = 255;
+        }
+      }
+    }
+
     function render() {
-      if (disposed || failed || !image) return;
+      if (disposed || failed || !image || !zBuffer) return;
       const pixels = image.data;
       const dirX = Math.cos(camera.angle), dirY = Math.sin(camera.angle);
       const planeScale = width / height * 0.55;
@@ -154,31 +259,39 @@
       const focal = height / 1.1;
       const horizon = height / 2;
 
-      // Row casting gives floor and ceiling textures the same perspective as walls.
+      // Row casting gives floor and ceiling textures the same perspective as walls,
+      // blending smoothly into soft distance fog near the horizon.
       for (let y = Math.floor(horizon); y < height; y += 1) {
         const distance = 0.5 * focal / Math.max(0.5, y - horizon + 0.5);
         const stepX = distance * planeX * 2 / width, stepY = distance * planeY * 2 / width;
         let worldX = camera.x + distance * (dirX - planeX);
         let worldY = camera.y + distance * (dirY - planeY);
-        const light = 0.62 + 0.38 / (1 + distance * 0.055);
+        const fog = Math.exp(-distance * 0.13);
+        const invFog = 1 - fog;
+        const light = (0.64 + 0.36 / (1 + distance * 0.05)) * fog;
+        const fogR = fogColor[0] * invFog;
+        const fogG = fogColor[1] * invFog;
+        const fogB = fogColor[2] * invFog;
         for (let x = 0; x < width; x += 1) {
           const tx = Math.floor(worldX * textureSize) & textureMask;
           const ty = Math.floor(worldY * textureSize) & textureMask;
           const textureOffset = (ty * textureSize + tx) * 3;
           const floorOffset = (y * width + x) * 4;
           const ceilingOffset = ((height - y - 1) * width + x) * 4;
-          for (let channel = 0; channel < 3; channel += 1) {
-            pixels[floorOffset + channel] = floorTexture[textureOffset + channel] * light;
-            pixels[ceilingOffset + channel] = ceilingTexture[textureOffset + channel] * light;
-          }
+          pixels[floorOffset] = floorTexture[textureOffset] * light + fogR;
+          pixels[floorOffset + 1] = floorTexture[textureOffset + 1] * light + fogG;
+          pixels[floorOffset + 2] = floorTexture[textureOffset + 2] * light + fogB;
           pixels[floorOffset + 3] = 255;
+          pixels[ceilingOffset] = ceilingTexture[textureOffset] * light + fogR;
+          pixels[ceilingOffset + 1] = ceilingTexture[textureOffset + 1] * light + fogG;
+          pixels[ceilingOffset + 2] = ceilingTexture[textureOffset + 2] * light + fogB;
           pixels[ceilingOffset + 3] = 255;
           worldX += stepX; worldY += stepY;
         }
       }
 
       // Each screen column marches across the map to the first wall. Perpendicular
-      // distance keeps the perspective straight; the hit point selects its texture.
+      // distance keeps the perspective straight and fills zBuffer for 3D landmarks.
       for (let x = 0; x < width; x += 1) {
         const screenX = 2 * (x + 0.5) / width - 1;
         const rayX = dirX + planeX * screenX, rayY = dirY + planeY * screenX;
@@ -194,22 +307,32 @@
           if (!open(mapX, mapY)) break;
         }
         const distance = Math.max(0.02, side === 0 ? sideX - deltaX : sideY - deltaY);
+        zBuffer[x] = distance;
         const wallHeight = focal / distance;
         const top = horizon - wallHeight / 2;
         const bottom = Math.min(height, Math.ceil(horizon + wallHeight / 2));
         const hit = side === 0 ? camera.y + distance * rayY : camera.x + distance * rayX;
         let textureX = Math.floor((hit - Math.floor(hit)) * textureSize);
         if ((side === 0 && rayX > 0) || (side === 1 && rayY < 0)) textureX = textureSize - textureX - 1;
-        const light = (side === 0 ? 1 : 0.84) / (1 + distance * 0.045);
+        const fog = Math.exp(-distance * 0.13);
+        const invFog = 1 - fog;
+        const light = (side === 0 ? 1 : 0.84) * fog;
+        const fogR = fogColor[0] * invFog;
+        const fogG = fogColor[1] * invFog;
+        const fogB = fogColor[2] * invFog;
         for (let y = Math.max(0, Math.floor(top)); y < bottom; y += 1) {
           const textureY = Math.min(textureMask, Math.max(0, Math.floor((y - top) / wallHeight * textureSize)));
           const textureOffset = (textureY * textureSize + textureX) * 3;
           const offset = (y * width + x) * 4;
-          pixels[offset] = wallTexture[textureOffset] * light;
-          pixels[offset + 1] = wallTexture[textureOffset + 1] * light;
-          pixels[offset + 2] = wallTexture[textureOffset + 2] * light;
+          pixels[offset] = wallTexture[textureOffset] * light + fogR;
+          pixels[offset + 1] = wallTexture[textureOffset + 1] * light + fogG;
+          pixels[offset + 2] = wallTexture[textureOffset + 2] * light + fogB;
           pixels[offset + 3] = 255;
         }
+      }
+
+      for (const landmark of landmarks) {
+        drawPolyhedron(pixels, landmark, dirX, dirY, planeX, planeY, focal, horizon);
       }
       context.putImageData(image, 0, 0);
     }
@@ -231,6 +354,7 @@
       failed = true;
       stop();
       image = null;
+      zBuffer = null;
       releaseBitmap();
       reportFailure();
     }
@@ -242,8 +366,8 @@
         lastTimestamp = timestamp;
         elapsed += delta;
         advance(delta);
-        // Keep camera time smooth while bounding expensive textured paints to 20fps.
-        if (elapsed - lastPaint >= 1 / 20) { render(); lastPaint = elapsed; }
+        // Smooth 30fps cap keeps turns fluid while bounding software raster work.
+        if (elapsed - lastPaint >= 1 / 30) { render(); lastPaint = elapsed; }
         frame = requestAnimationFrame(tick);
       } catch { fail(); }
     }
@@ -271,6 +395,7 @@
         width = nextWidth; height = nextHeight;
         canvas.width = width; canvas.height = height;
         image = context.createImageData(width, height);
+        zBuffer = new Float32Array(width);
         render();
         return true;
       } catch { fail(); return false; }
@@ -278,7 +403,7 @@
     const onContextLost = () => fail();
     function destroy() {
       if (disposed) return;
-      stop(); disposed = true; image = null;
+      stop(); disposed = true; image = null; zBuffer = null;
       canvas?.removeEventListener?.('contextlost', onContextLost);
       releaseBitmap();
     }

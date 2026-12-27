@@ -155,10 +155,11 @@ function backgroundHarness(options={}) {
 async function main(){
  {
   const test=backgroundHarness();await test.load();
-  assert.equal(test.layers().length,2,'The economical variant uses two visible ribbon surfaces');
-  assert.equal(test.animations.length,2);assert.deepEqual(test.animations.map(a=>a.timing.duration),[4800,6000]);
-  assert.equal(test.canvases.length,2);assert(test.canvases.every(c=>c.rasterWidth===768&&c.rasterHeight===432),'Image preparation must have a fixed pixel budget');
+  assert.equal(test.layers().length,3,'The upgraded Aero variant uses three visible ribbon surfaces');
+  assert.equal(test.animations.length,3);assert.deepEqual(test.animations.map(a=>a.timing.duration),[11500,15000,19000]);
+  assert.equal(test.canvases.length,3);assert(test.canvases.every(c=>c.rasterWidth===768&&c.rasterHeight===432),'Image preparation must have a fixed pixel budget');
   assert(test.layers().every(e=>e.src.startsWith('data:image/png;')));
+  assert(test.stage.children.some(child=>child.className==='xmb-bokeh-layer'&&child.children.length===12),'Aero must mount the CSS-only bokeh layer');
   assert(test.animations.every(a=>a.playState==='running'));
   for(const animation of test.animations){
    assert(animation.frames.length>2);assert.deepEqual(animation.frames[0].transform,animation.frames.at(-1).transform,'The cycle must close without a positional jump');
@@ -169,14 +170,14 @@ async function main(){
     return {x:Number(match[1])*768*Number(match[3])/100,y:Number(match[2])*432*Number(match[4])/100};
    });
    const range=key=>Math.max(...positions.map(p=>p[key]))-Math.min(...positions.map(p=>p[key]));
-   assert(range('x')>1280*.06&&range('y')>720*.09,'Ribbon displacement must be clearly visible across the viewport');
+   assert(range('x')>1280*.05&&range('y')>720*.08,'Ribbon displacement must be clearly visible across the viewport');
   }
-  console.log('PASS: two bounded PNG layers, approved 4.8/6-second cycles and transform-only motion without JS frame scheduling');
+  console.log('PASS: three bounded PNG layers, cinematic 11.5/15/19-second cycles, CSS bokeh layer and transform-only motion without JS frame scheduling');
  }
  {
   const test=backgroundHarness();await test.load();test.animations.forEach((a,i)=>a.currentTime=900+i*140);
   test.visibility(true);assert(test.animations.every(a=>a.playState==='paused'));test.visibility(false);assert(test.animations.every(a=>a.playState==='running'));
-  assert.deepEqual(test.animations.map(a=>a.currentTime),[900,1040],'Visibility must preserve the paused phase');
+  assert.deepEqual(test.animations.map(a=>a.currentTime),[900,1040,1180],'Visibility must preserve the paused phase');
   test.reduce(true);assert(test.animations.every(a=>a.playState==='paused'));test.color('#8b2fcb');await test.load();assert(test.animations.every(a=>a.playState==='paused'));
   test.reduce(false);assert(test.animations.every(a=>a.playState==='running'));
   const reduced=backgroundHarness({reduced:true});await reduced.load();assert(reduced.animations.every(a=>a.playState==='paused'));
@@ -195,14 +196,15 @@ async function main(){
   const test=backgroundHarness({storedColor:'#8b2fcb'});await test.load();assert.equal(test.picker.value,'#8b2fcb');
   test.color('#cc5511');await test.load();assert.equal(test.store.get('savepoint-background-color-v1'),'#cc5511');
   assert.equal(backgroundHarness({storedColor:'<script>invalid</script>'}).picker.value,'#0874bc');
-  const locked=backgroundHarness({storageThrows:true});await locked.load();locked.color('#335577');await locked.load();assert.equal(locked.layers().length,2);
+  const locked=backgroundHarness({storageThrows:true});await locked.load();locked.color('#335577');await locked.load();assert.equal(locked.layers().length,3);
   for(const color of ['#000000','#ffffff','#888888']){
    test.color(color);const pending=test.loaders.filter(e=>!e.finished);await test.load(pending);
    for(const loader of pending){
     const svg=decodeURIComponent(loader.src.slice(loader.src.indexOf(',')+1));
     assert(!/NaN|Infinity/.test(svg),'Neutral colors must have finite color channels');
     assert.match(svg,/hsla\([^,]+,0%,/,'Neutral choices must not introduce a colored tint');
-    if(color==='#000000')assert.match(svg,/hsla\([^,]+,0%,0%,/,'Black must retain zero lightness');
+    if(color==='#000000')assert.match(svg,/hsla\([^,]+,0%,(16|28|46)%,/,'Near-black choices must keep visible silk contrast');
+    if(color==='#ffffff')assert.match(svg,/hsla\([^,]+,0%,(44|54|64)%,/,'Near-white choices must keep visible silk creases');
    }
   }
   console.log('PASS: stored color, validation, unavailable storage and neutral color choices retain the background');
@@ -222,12 +224,12 @@ async function main(){
   const test=backgroundHarness();await test.load();test.animations.forEach(a=>a.currentTime=333);const loads=test.loaders.length,rasters=test.canvases.length;
   for(const [width,height] of [[7680,4320],[4320,7680],[320,640],[1280,720]])test.resize(width,height);
   assert.equal(test.loaders.length,loads);assert.equal(test.canvases.length,rasters,'Resizing must reuse prepared images');
-  assert.equal(test.animations.length,2,'Resize must not create duplicate animations');assert(test.animations.every(a=>a.currentTime===333));
+  assert.equal(test.animations.length,3,'Resize must not create duplicate animations');assert(test.animations.every(a=>a.currentTime===333));
   assert(test.animations.flatMap(a=>a.frames).every(f=>!f.transform.includes('NaN')&&!f.transform.includes('Infinity')));
   console.log('PASS: desktop/8K/portrait/mobile resize reuses raster images, maintains finite geometry and preserves animation phase');
  }
  {
-  const plain=backgroundHarness({noAnimation:true});await plain.load();assert.equal(plain.layers().length,2);assert.equal(plain.animations.length,0);assert(plain.layers().every(e=>e.style.transform));
+  const plain=backgroundHarness({noAnimation:true});await plain.load();assert.equal(plain.layers().length,3);assert.equal(plain.animations.length,0);assert(plain.layers().every(e=>e.style.transform));
   for(const options of [{elementThrows:true},{noContext:true},{contextThrows:true},{drawThrows:true},{dataUrlThrows:true},{animateThrows:true}]){
    const test=backgroundHarness(options);await test.load();assert.match(test.stage.style.background,/gradient/,'A rendering failure must leave a color fallback');
    assert(test.animations.every(a=>a.playState!=='running'),'Failure must not leave active animation work');

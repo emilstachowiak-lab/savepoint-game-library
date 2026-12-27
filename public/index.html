@@ -30,35 +30,36 @@
         pointer-events: none !important;
       }
     </style>
-    <link rel="stylesheet" href="base.css?v=20261227-theme-polish">
+    <link rel="stylesheet" href="base.css?v=20261227-backgrounds-1">
     <!-- Optional sheets use data-themes to list their theme keys. Keep the
          shared rules before their overrides because appearance.js only sets href. -->
-    <link rel="stylesheet" data-theme-style="luna.css?v=20261227-theme-polish" data-themes="luna" data-3d-background-style="aquarium">
+    <link rel="stylesheet" data-theme-style="luna.css?v=20261227-backgrounds-1" data-themes="luna" data-3d-background-style="aquarium">
     <link rel="stylesheet" href="ai-import.css?v=20261223-audit-fixes">
     <link rel="stylesheet" href="duplicates.css?v=20261216-audit">
     <link rel="stylesheet" data-theme-style="retro.css?v=20261227-theme-polish" data-themes="classic classic2 classic3">
-    <link rel="stylesheet" data-theme-style="classic3-background.css?v=20261122-readability-1" data-themes="classic3">
-    <link rel="stylesheet" data-theme-style="classic-background.css?v=20261122-readability-1" data-themes="classic">
-    <link rel="stylesheet" data-theme-style="mac.css?v=20261227-theme-polish-2" data-themes="platinum aqua mountain">
+    <link rel="stylesheet" data-theme-style="classic3-background.css?v=20261227-backgrounds-1" data-themes="classic3">
+    <link rel="stylesheet" data-theme-style="classic-background.css?v=20261227-backgrounds-1" data-themes="classic">
+    <link rel="stylesheet" data-theme-style="mac.css?v=20261227-backgrounds-1" data-themes="platinum aqua mountain">
     <link rel="stylesheet" data-theme-style="theme-skins.css?v=20261223-audit-fixes"
       data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn win311 p1 p2 dream gc play x x360 saturn saturnjp">
-    <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261227-theme-polish-2" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
-    <link rel="stylesheet" data-theme-style="win311-theme.css?v=20261227-theme-polish" data-themes="win311">
-    <link rel="stylesheet" data-theme-style="console-themes.css?v=20261227-theme-polish" data-themes="p1 p2 dream gc play x x360">
+    <link rel="stylesheet" data-theme-style="seven-themes.css?v=20261227-backgrounds-1" data-themes="liquidglass oldlinux ulinux flinux bee dos longhorn">
+    <link rel="stylesheet" data-theme-style="win311-theme.css?v=20261227-backgrounds-1" data-themes="win311">
+    <link rel="stylesheet" data-theme-style="console-themes.css?v=20261227-backgrounds-1" data-themes="p1 p2 dream gc play x x360">
     <link rel="stylesheet" data-theme-style="saturn-themes.css?v=20261227-theme-polish" data-themes="saturn saturnjp">
-    <link rel="stylesheet" data-theme-style="matrix-background.css?v=20261114-dos-matrix-1" data-themes="dos">
-    <link rel="stylesheet" href="theme-menu.css?v=20261222-menu-checkbox">
-    <link rel="stylesheet" href="static-background-colors.css?v=20261114-platinum-bee-colors-1">
-    <link rel="stylesheet" data-theme-style="theme-3d.css?v=20261227-theme-polish" data-themes="3d">
+    <link rel="stylesheet" data-theme-style="matrix-background.css?v=20261227-backgrounds-1" data-themes="dos">
+    <link rel="stylesheet" href="theme-menu.css?v=20261227-backgrounds-1">
+    <link rel="stylesheet" href="static-background-colors.css?v=20261227-backgrounds-1">
+    <link rel="stylesheet" data-theme-style="theme-3d.css?v=20261227-backgrounds-1" data-themes="3d">
     <link rel="stylesheet" data-theme-style="theme-grid.css?v=20261227-theme-polish" data-themes="grid">
     <!-- Restore the saved appearance before rendering. The data-* script URLs
          let appearance.js load each canvas renderer only when it is needed. -->
-    <script src="appearance.js?v=20261223-win311"
-      data-matrix="matrix.js?v=20261223-audit-fixes" data-p2="p2-clock.js?v=20261223-audit-fixes"
-      data-saturn="saturn-orbit.js?v=20261223-saturn"
-      data-pipes="pipes.js?v=20261223-audit-fixes" data-maze="maze.js?v=20261223-audit-fixes"
-      data-light-cycle="light-cycle.js?v=20261128-light-cycle"></script>
-    <script src="static-background-colors.js?v=20261128-3d-color"></script>
+    <script src="appearance.js?v=20261227-backgrounds-1"
+      data-matrix="matrix.js?v=20261227-backgrounds-1" data-p2="p2-clock.js?v=20261227-backgrounds-1"
+      data-saturn="saturn-orbit.js?v=20261227-backgrounds-1"
+      data-pipes="pipes.js?v=20261227-backgrounds-1" data-maze="maze.js?v=20261227-backgrounds-1"
+      data-light-cycle="light-cycle.js?v=20261227-backgrounds-1"
+      data-extra="extra-backgrounds.js?v=20261227-backgrounds-1"></script>
+    <script src="static-background-colors.js?v=20261227-backgrounds-1"></script>
   </head>
   <body>
     <!-- Locally rasterized Aero layers mount here. This decorative layer
@@ -73,10 +74,13 @@
          panels. The optional image loads only after Luna is selected. -->
     <div id="aquariumBackground" aria-hidden="true" data-playing="false" hidden>
       <img class="luna-reef" data-src="assets/luna-reef.webp?v=20261111-luna-1" alt="" decoding="async">
+      <div class="luna-caustics"></div>
       <div class="luna-bubbles"></div>
+      <div class="luna-bubbles luna-bubbles-left"></div>
       <div class="luna-fish"><span></span></div>
       <div class="luna-fish luna-clown"><span></span></div>
       <div class="luna-fish luna-yellow"><span></span></div>
+      <div class="luna-fish luna-teal"><span></span></div>
     </div>
     <!-- The optional Classic 3 desktop stays behind every opaque application
          panel. Its renderer is created only when the user selects 3D Pipes. -->
@@ -109,6 +113,10 @@
     </div>
     <!-- The 3D picker reuses renderer code with an independent scene. -->
     <div id="threeDBackground" aria-hidden="true" hidden></div>
+    <!-- Shared optional canvas for the 10 extra animated desktop backgrounds. -->
+    <div id="extraBackground" aria-hidden="true" hidden>
+      <canvas id="extraBackgroundCanvas" width="1" height="1"></canvas>
+    </div>
     <!-- Lucide 0.468.0, https://lucide.dev/license
 ISC License
 
@@ -460,8 +468,19 @@ SOFTWARE.
                           <option value="maze" data-en="3D Maze (Classic)">Labirynt 3D (Classic)</option>
                           <option value="pipes" data-en="3D Pipes (Classic 3)">Rury 3D (Classic 3)</option>
                           <option value="clock" data-en="Clock (P2)">Zegar (P2)</option>
+                          <option value="saturn">Saturn Orbit (Saturn)</option>
                           <option value="matrix">Matrix (DOS)</option>
                           <option value="light-cycle">Light Cycle (Grid)</option>
+                          <option value="starfield" data-en="3D Starfield">Pole Gwiazd 3D</option>
+                          <option value="mystify" data-en="Mystify (Polygons)">Mystify (Wielokąty)</option>
+                          <option value="afterdark" data-en="Flying Toasters (Mac)">Latające Tostery (Mac)</option>
+                          <option value="frutiger-aurora" data-en="Frutiger Aurora">Zorza Frutiger</option>
+                          <option value="gc-cubes" data-en="3D Cubes (GC)">Sześciany 3D (GC)</option>
+                          <option value="xbox-reactor" data-en="Plasma Reactor (X)">Reaktor Plazmowy (X)</option>
+                          <option value="dream-swirl" data-en="Iridescent Spheres (Dream)">Opalizujące Sfery (Dream)</option>
+                          <option value="synthwave" data-en="Synthwave Horizon">Horyzont Synthwave</option>
+                          <option value="crt-radar" data-en="CRT Oscilloscope">Oscyloskop CRT</option>
+                          <option value="silk-dust" data-en="Dark Silk &amp; Dust">Ciemny Jedwab i Pyłek</option>
                         </select>
                       </label>
                       <span class="three-d-background-status" data-3d-background-status role="status" hidden data-en="The selected background could not start. The default background is displayed.">Nie udało się uruchomić wybranego tła. Wyświetlono domyślne tło.</span>
@@ -470,6 +489,8 @@ SOFTWARE.
                         <select data-classic-background aria-label="Tło motywu Classic" data-en-aria-label="Classic background">
                           <option value="classic">Classic</option>
                           <option value="maze" data-en="3D Maze">Labirynt 3D</option>
+                          <option value="starfield" data-en="3D Starfield">Pole Gwiazd 3D</option>
+                          <option value="mystify" data-en="Mystify (Polygons)">Mystify (Wielokąty)</option>
                         </select>
                       </label>
                       <span class="maze-background-status" data-maze-status role="status" hidden data-en="3D Maze could not start. The Classic background is displayed.">Nie udało się uruchomić labiryntu 3D. Wyświetlono tło Classic.</span>
@@ -478,6 +499,7 @@ SOFTWARE.
                         <select data-classic3-background aria-label="Tło motywu Classic 3" data-en-aria-label="Classic 3 background">
                           <option value="classic">Classic</option>
                           <option value="pipes" data-en="3D Pipes">Rury 3D</option>
+                          <option value="starfield" data-en="3D Starfield">Pole Gwiazd 3D</option>
                         </select>
                       </label>
                       <label class="appearance-picker dos-background-control" hidden>
@@ -485,6 +507,20 @@ SOFTWARE.
                         <select data-dos-background aria-label="Tło motywu DOS" data-en-aria-label="DOS background">
                           <option value="classic">Classic</option>
                           <option value="matrix">Matrix</option>
+                          <option value="crt-radar" data-en="CRT Oscilloscope">Oscyloskop CRT</option>
+                          <option value="starfield" data-en="3D Starfield">Pole Gwiazd 3D</option>
+                        </select>
+                      </label>
+                      <label class="appearance-picker theme-background-control" hidden>
+                        <span data-en="Background">Tło</span>
+                        <select data-theme-background aria-label="Tło motywu" data-en-aria-label="Theme background"></select>
+                      </label>
+                      <label class="appearance-picker matrix-tone-control" hidden>
+                        <span data-en="Phosphor color">Barwa fosforu</span>
+                        <select data-matrix-tone aria-label="Barwa fosforu Matrix" data-en-aria-label="Matrix phosphor color">
+                          <option value="green" data-en="Classic green">Klasyczna zieleń</option>
+                          <option value="amber" data-en="DOS amber">Bursztyn DOS</option>
+                          <option value="custom" data-en="DOS background color">Kolor tła DOS</option>
                         </select>
                       </label>
                       <label class="appearance-picker win311-scheme-control" hidden>
@@ -503,10 +539,15 @@ SOFTWARE.
                           <option value="tartan">Tartan</option>
                           <option value="solid" data-en="Solid (Teal)">Jednolita (Teal)</option>
                           <option value="checker" data-en="50% Gray VGA">50% szarości VGA</option>
+                          <option value="brick" data-en="Red Brick">Cegiełki (Red Brick)</option>
+                          <option value="rivets" data-en="Blue Rivets">Niebieskie nity (Rivets)</option>
+                          <option value="zigzag" data-en="Zigzag">Zygzak (Zigzag)</option>
+                          <option value="weave" data-en="Weave">Plecionka (Weave)</option>
                         </select>
                       </label>
                       <span class="matrix-background-status" data-matrix-status role="status" hidden data-en="Matrix could not start. The Classic background is displayed.">Nie udało się uruchomić tła Matrix. Wyświetlono tło Classic.</span>
                       <label class="background-motion-control"><input type="checkbox" data-background-motion checked><span data-en="Background motion">Ruch tła</span></label>
+                      <label class="background-motion-control aero-bokeh-control" hidden><input type="checkbox" data-aero-bokeh checked><span data-en="Light dust (bokeh)">Pyłek świetlny (bokeh)</span></label>
                       <span class="pipes-background-status" data-pipes-status role="status" hidden data-en="3D Pipes could not start. The Classic background is displayed.">Nie udało się uruchomić rur 3D. Wyświetlono tło Classic.</span>
                     </div>
                     <label class="theme-picker" id="backgroundColorControl" for="backgroundColor">
@@ -1056,7 +1097,7 @@ SOFTWARE.
     </aside>
     <!-- Deferred scripts run in document order. Load the helpers before
          app.js connects the controls and checks the current session. -->
-    <script src="aero-background.js?v=20261223-audit-fixes" defer></script>
+    <script src="aero-background.js?v=20261227-backgrounds-1" defer></script>
     <script src="session-api.js?v=20261223-audit-fixes" defer></script>
     <script src="collection-archive.js?v=20261216-audit" defer></script>
     <script src="collection-transfer.js?v=20261223-audit-fixes" defer></script>

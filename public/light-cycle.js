@@ -26,7 +26,10 @@
       makeTrack([[-26, 11], [4, 11], [4, 49], [-20, 49], [-20, 74], [-32, 74], [-32, 29], [-26, 29]],
         { rgb: "30,231,255", light: "#abfaff", speed: 13.6, phase: 28, trail: 57, lift: 2.4 }),
       makeTrack([[27, 22], [11, 22], [11, 38], [25, 38], [25, 64], [6, 64], [6, 88], [36, 88], [36, 44], [27, 44]],
-        { rgb: "255,112,46", light: "#ffcb91", speed: 15.7, phase: 8, trail: 53, lift: 2.14 })
+        { rgb: "255,112,46", light: "#ffcb91", speed: 15.7, phase: 8, trail: 53, lift: 2.14 }),
+      // Distant violet racer operating deep in the background Z-plane.
+      makeTrack([[-44, 72], [42, 72], [42, 118], [-12, 118], [-12, 92], [-44, 92]],
+        { rgb: "188,108,255", light: "#ebd2ff", speed: 11.2, phase: 54, trail: 48, lift: 1.75 })
     ];
 
     // Measure distance along the closed path in the ground plane (x, z).
@@ -53,7 +56,8 @@
         x: segment.x + progress * segment.dx,
         z: segment.z + progress * segment.dz,
         dx: segment.dx,
-        dz: segment.dz
+        dz: segment.dz,
+        sinceTurn: progress
       };
     }
 
@@ -92,7 +96,7 @@
       return sample - Math.floor(sample);
     }
 
-    // Cache the city and grid until the canvas changes size or pixel density.
+    // Cache the city, data starfield and grid until the canvas changes size or density.
     function renderScenery() {
       const sky = still.createLinearGradient(0, 0, 0, height);
       sky.addColorStop(0, "#050911");
@@ -102,6 +106,17 @@
       sky.addColorStop(1, "#080e16");
       still.fillStyle = sky;
       still.fillRect(0, 0, width, height);
+
+      // Subtle data starfield across the upper sky above the skyline.
+      const starCount = Math.min(90, Math.max(36, Math.floor(width / 16)));
+      for (let idx = 0; idx < starCount; idx += 1) {
+        const sx = random01(idx * 3.1 + 11) * width;
+        const sy = random01(idx * 5.7 + 23) * (horizon * 0.84);
+        const size = idx % 5 === 0 ? 1.8 : 1.1;
+        const alpha = (0.18 + random01(idx + 91) * 0.42).toFixed(2);
+        still.fillStyle = idx % 7 === 0 ? `rgba(255,172,110,${alpha})` : `rgba(128,236,255,${alpha})`;
+        still.fillRect(sx, sy, size, size);
+      }
 
       const glows = [
         [width * .2, horizon, width * .34, "#17688445"],
@@ -177,6 +192,39 @@
       still.fillRect(0, 0, width, height);
     }
 
+    // Slow drifting Recognizer patrol silhouette above the city skyline.
+    function renderRecognizer() {
+      const span = width + 220;
+      const rx = ((time * 14 + width * 0.22) % span) - 110;
+      const ry = horizon * 0.42 + Math.sin(time * 0.55) * Math.max(4, horizon * 0.04);
+      const scale = Math.max(0.65, Math.min(1.25, width / 1200));
+      const hw = 34 * scale;
+      const hh = 22 * scale;
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.fillStyle = "rgba(8, 17, 29, 0.84)";
+      ctx.strokeStyle = "rgba(255, 128, 56, 0.62)";
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
+      ctx.beginPath();
+      ctx.moveTo(-hw, hh);
+      ctx.lineTo(-hw, -hh * 0.35);
+      ctx.lineTo(-hw * 0.48, -hh);
+      ctx.lineTo(hw * 0.48, -hh);
+      ctx.lineTo(hw, -hh * 0.35);
+      ctx.lineTo(hw, hh);
+      ctx.lineTo(hw * 0.56, hh);
+      ctx.lineTo(hw * 0.56, -hh * 0.12);
+      ctx.lineTo(-hw * 0.56, -hh * 0.12);
+      ctx.lineTo(-hw * 0.56, hh);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Subtle center core visor glow
+      ctx.fillStyle = "rgba(104, 232, 255, 0.45)";
+      ctx.fillRect(-hw * 0.28, -hh * 0.65, hw * 0.56, Math.max(2, 3 * scale));
+      ctx.restore();
+    }
+
     function buildTrail(track, distance) {
       const start = distance - track.trail;
       const corners = [start];
@@ -206,6 +254,7 @@
         const intensity = .15 + point.progress * .85;
         return {
           floor: project(point.x, point.z, .1),
+          reflect: project(point.x, point.z, -track.lift * 0.42 * Math.min(1, intensity * 2.2)),
           top: project(point.x, point.z, track.lift * Math.min(1, intensity * 2.7)),
           intensity
         };
@@ -213,6 +262,14 @@
       ctx.save();
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
+      // Subtle glossy floor reflection beneath the neon energy ribbon.
+      for (let idx = 1; idx < wall.length; idx++) {
+        const from = wall[idx - 1], to = wall[idx];
+        const energy = to.intensity * to.intensity;
+        if (energy > 0.12) {
+          solid(ctx, [from.floor, to.floor, to.reflect, from.reflect], tint(track, .095 * energy));
+        }
+      }
       ctx.shadowBlur = 14 * pixelScale;
       ctx.shadowColor = tint(track, .85);
       line(ctx, wall.slice(-17).map(point => point.floor), tint(track, .52), 2.15);
@@ -225,6 +282,27 @@
         line(ctx, [from.floor, to.floor], tint(track, .23 + energy * .56), 1.05 + energy * 1.15);
         line(ctx, [from.top, to.top], tint(track, .16 + energy * .73), 1.05 + energy * 1.6);
         if (energy > .46) line(ctx, [from.top, to.top], "rgba(235,252,255," + (energy * .71) + ")", .85);
+      }
+      ctx.restore();
+    }
+
+    // Brief spark burst whenever a racer snaps cleanly around a 90-degree turn.
+    function renderTurnSparks(track, leading) {
+      if (leading.sinceTurn >= 4.2) return;
+      const life = leading.sinceTurn / 4.2;
+      const cornerX = leading.x - leading.dx * leading.sinceTurn;
+      const cornerZ = leading.z - leading.dz * leading.sinceTurn;
+      const origin = project(cornerX, cornerZ, 0.55);
+      const scale = Math.max(0.45, 22 / (cornerZ + 16));
+      const fade = 1 - life;
+      ctx.save();
+      for (let s = 0; s < 7; s += 1) {
+        const ang = (s * 0.92) + (track.phase * 0.13);
+        const dist = (6 + s * 3.5) * life * scale * 2.2;
+        const sx = origin.x + Math.cos(ang) * dist;
+        const sy = origin.y + Math.sin(ang) * dist * 0.6 - life * 8 * scale;
+        ctx.fillStyle = s % 2 === 0 ? `rgba(255,250,224,${(fade * 0.9).toFixed(2)})` : tint(track, (fade * 0.85).toFixed(2));
+        ctx.fillRect(sx, sy, Math.max(1.4, 2.2 * scale), Math.max(1.4, 2.2 * scale));
       }
       ctx.restore();
     }
@@ -287,12 +365,16 @@
     function draw() {
       if (!width || !height) return;
       ctx.drawImage(scenery, 0, 0, width, height);
+      renderRecognizer();
       const scenes = racers.map(track => {
         const distance = time * track.speed + track.phase;
         return { track, leading: locate(track, distance), trail: buildTrail(track, distance) };
       }).sort((left, right) => right.leading.z - left.leading.z);
       for (const { track, trail } of scenes) renderTrail(track, trail);
-      for (const { track, leading } of scenes) renderBike(track, leading);
+      for (const { track, leading } of scenes) {
+        renderTurnSparks(track, leading);
+        renderBike(track, leading);
+      }
     }
 
     function stop() {

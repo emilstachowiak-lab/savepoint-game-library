@@ -34,6 +34,40 @@ html[data-theme="liquidglass"] {
   --skin-card-shadow: 0 4px 16px #1a2e4e14, inset 0 1px #ffffff, 0 0 0 1px #ffffff88;
 }
 
+html[data-theme="liquidglass"] #appShell .background-motion-control {
+  display: inline-flex;
+}
+
+/* Soft drifting prismatic glass reflections for Liquid Glass; pauses on motion off. */
+html[data-theme="liquidglass"]:is([data-theme-background="default"], :not([data-theme-background])) body::before {
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  content: "";
+  background:
+    radial-gradient(ellipse 46% 38% at 22% 28%, rgba(120, 212, 255, 0.34), transparent 68%),
+    radial-gradient(ellipse 44% 36% at 78% 24%, rgba(255, 240, 186, 0.32), transparent 66%),
+    radial-gradient(ellipse 52% 40% at 56% 78%, rgba(176, 152, 255, 0.24), transparent 70%);
+  animation: liquidglass-prism-float 24s ease-in-out infinite alternate;
+}
+
+html[data-theme="liquidglass"][data-background-motion="off"] body::before {
+  animation-play-state: paused;
+}
+
+@keyframes liquidglass-prism-float {
+  0% { transform: translate3d(-2%, -1.5%, 0) scale(1); opacity: 0.72; }
+  50% { transform: translate3d(2.5%, 1.5%, 0) scale(1.06); opacity: 0.96; }
+  100% { transform: translate3d(-1.5%, 2.5%, 0) scale(1.02); opacity: 0.78; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="liquidglass"]:not([data-background-motion="on"]) body::before {
+    animation-play-state: paused;
+  }
+}
+
 html[data-theme="liquidglass"] :is(.app, .auth-card) {
   border-color: #ffffffe0;
   backdrop-filter: blur(28px) saturate(1.35);

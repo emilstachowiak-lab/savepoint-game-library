@@ -51,6 +51,17 @@ html[data-theme="win311"] {
   --w311-accent: #000080;
   --w311-wall-a: #008080;
   --w311-wall-b: #005e5e;
+  --w311-brick-a: #983b32;
+  --w311-brick-b: #7e2e27;
+  --w311-brick-mortar: #c8c2b8;
+  --w311-rivet-bg: #1e5482;
+  --w311-rivet-hi: #8ec4f0;
+  --w311-rivet-sh: #0c2640;
+  --w311-zigzag-bg: #1d5764;
+  --w311-zigzag-line: #7ccbd8;
+  --w311-weave-bg: #364e62;
+  --w311-weave-hi: #b2d4ec;
+  --w311-weave-sh: #142230;
   --bulk-delete-fill: #c00000;
   --bulk-delete-border: #000000;
   --bulk-delete-ink: #ffffff;
@@ -65,6 +76,17 @@ html[data-theme="win311"][data-win311-scheme="azure"] {
   --w311-card-cap: #008080;
   --w311-wall-a: #000080;
   --w311-wall-b: #000048;
+  --w311-brick-a: #283c82;
+  --w311-brick-b: #1a2860;
+  --w311-brick-mortar: #9bb4d8;
+  --w311-rivet-bg: #0c2468;
+  --w311-rivet-hi: #7aaef8;
+  --w311-rivet-sh: #041038;
+  --w311-zigzag-bg: #0c286c;
+  --w311-zigzag-line: #6cb4ff;
+  --w311-weave-bg: #122866;
+  --w311-weave-hi: #88b8f4;
+  --w311-weave-sh: #061036;
   --skin-selected: #008080;
 }
 
@@ -78,6 +100,17 @@ html[data-theme="win311"][data-win311-scheme="ocean"] {
   --w311-accent: #008080;
   --w311-wall-a: #008080;
   --w311-wall-b: #004f58;
+  --w311-brick-a: #186e74;
+  --w311-brick-b: #105058;
+  --w311-brick-mortar: #9ed8d6;
+  --w311-rivet-bg: #0c5e64;
+  --w311-rivet-hi: #82e0df;
+  --w311-rivet-sh: #043238;
+  --w311-zigzag-bg: #0a5860;
+  --w311-zigzag-line: #76e2dd;
+  --w311-weave-bg: #145e66;
+  --w311-weave-hi: #94e2de;
+  --w311-weave-sh: #07333a;
   --skin-chrome: #008080;
   --skin-title: #008080;
   --skin-selected: #008080;
@@ -96,6 +129,17 @@ html[data-theme="win311"][data-win311-scheme="hotdog"] {
   --w311-accent: #800000;
   --w311-wall-a: #ffff00;
   --w311-wall-b: #ff0000;
+  --w311-brick-a: #cc0000;
+  --w311-brick-b: #990000;
+  --w311-brick-mortar: #ffff00;
+  --w311-rivet-bg: #c40000;
+  --w311-rivet-hi: #ffff00;
+  --w311-rivet-sh: #4d0000;
+  --w311-zigzag-bg: #cc0000;
+  --w311-zigzag-line: #ffff00;
+  --w311-weave-bg: #b80000;
+  --w311-weave-hi: #ffff00;
+  --w311-weave-sh: #4d0000;
   --skin-surface: #ffff00;
   --skin-panel: #ffff00;
   --skin-toolbar: #ffff00;
@@ -133,6 +177,53 @@ html[data-theme="win311"][data-win311-wallpaper="solid"] body {
 html[data-theme="win311"][data-win311-wallpaper="checker"] body {
   background-image: conic-gradient(var(--w311-wall-b) 25%, var(--w311-wall-a) 0 50%, var(--w311-wall-b) 0 75%, var(--w311-wall-a) 0);
   background-size: 4px 4px;
+}
+
+/* 4 additional classic Windows 3.11 VGA CSS tile wallpapers synchronized with the active scheme */
+html[data-theme="win311"][data-win311-wallpaper="brick"] body {
+  background-color: var(--w311-brick-a);
+  background-image:
+    linear-gradient(180deg, var(--w311-brick-mortar) 0 2px, transparent 2px 14px, var(--w311-brick-mortar) 14px 16px, transparent 16px 28px),
+    linear-gradient(90deg, var(--w311-brick-mortar) 0 2px, transparent 2px 32px),
+    linear-gradient(90deg, transparent 0 16px, var(--w311-brick-mortar) 16px 18px, transparent 18px 32px),
+    linear-gradient(180deg, transparent 0 14px, var(--w311-brick-b) 14px 28px);
+  background-size: 32px 28px, 32px 14px, 32px 28px, 32px 28px;
+  background-position: 0 0, 0 0, 0 14px, 0 0;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="rivets"] body {
+  background-color: var(--w311-rivet-bg);
+  background-image:
+    radial-gradient(circle at 8px 8px, var(--w311-rivet-hi) 0 1.4px, transparent 1.6px),
+    radial-gradient(circle at 9.5px 9.5px, var(--w311-rivet-sh) 0 1.5px, transparent 1.7px),
+    repeating-linear-gradient(0deg, transparent 0 19px, rgba(0, 0, 0, 0.14) 19px 20px),
+    repeating-linear-gradient(90deg, transparent 0 19px, rgba(255, 255, 255, 0.08) 19px 20px);
+  background-size: 20px 20px;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="zigzag"] body {
+  background-color: var(--w311-zigzag-bg);
+  background-image:
+    linear-gradient(135deg, var(--w311-zigzag-line) 12%, transparent 12.5%, transparent 87%, var(--w311-zigzag-line) 87.5%),
+    linear-gradient(225deg, var(--w311-zigzag-line) 12%, transparent 12.5%, transparent 87%, var(--w311-zigzag-line) 87.5%),
+    linear-gradient(45deg, var(--w311-zigzag-line) 12%, transparent 12.5%, transparent 87%, var(--w311-zigzag-line) 87.5%),
+    linear-gradient(315deg, var(--w311-zigzag-line) 12%, transparent 12.5%, transparent 87%, var(--w311-zigzag-line) 87.5%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 0, 10px 10px, 10px 10px;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="weave"] body {
+  background-color: var(--w311-weave-bg);
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 2px, var(--w311-weave-hi) 2px 4px, transparent 4px 16px),
+    repeating-linear-gradient(90deg, transparent 0 2px, var(--w311-weave-sh) 2px 4px, transparent 4px 16px),
+    conic-gradient(var(--w311-weave-sh) 25%, transparent 0 50%, var(--w311-weave-sh) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+
+html[data-theme="win311"][data-theme-background]:not([data-theme-background="default"]) body {
+  background-image: none;
+  background-color: #04050c;
 }
 
 /* Main window frame: 1px black inner + 3px border + 1px black outer (zero blur)

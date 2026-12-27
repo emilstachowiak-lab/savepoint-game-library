@@ -609,6 +609,21 @@ html[data-theme="luna"] .luna-reef {
   mix-blend-mode: screen;
 }
 
+html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-caustics,
+html[data-theme="luna"] .luna-caustics {
+  position: absolute;
+  inset: -12% -10% 18%;
+  pointer-events: none;
+  background:
+    linear-gradient(108deg, transparent 14%, rgba(186, 244, 255, 0.16) 19%, transparent 25%),
+    linear-gradient(104deg, transparent 36%, rgba(164, 236, 255, 0.13) 42%, transparent 49%),
+    linear-gradient(112deg, transparent 61%, rgba(196, 246, 255, 0.15) 66%, transparent 73%),
+    linear-gradient(106deg, transparent 81%, rgba(168, 238, 255, 0.11) 85%, transparent 91%);
+  mask-image: linear-gradient(180deg, #000 0%, rgba(0, 0, 0, 0.65) 45%, transparent 100%);
+  transform-origin: 50% 0%;
+  animation: luna-caustics-sway 14s ease-in-out infinite alternate;
+}
+
 html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-bubbles,
 html[data-theme="luna"] .luna-bubbles {
   position: absolute;
@@ -616,6 +631,19 @@ html[data-theme="luna"] .luna-bubbles {
   width: 29px;
   overflow: hidden;
   mask-image: linear-gradient(transparent, #000 12% 85%, transparent);
+}
+
+html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-bubbles-left,
+html[data-theme="luna"] .luna-bubbles-left {
+  inset: 0 auto 18% clamp(4px, 2.4vw, 28px);
+  width: 22px;
+  opacity: .68;
+}
+
+html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-bubbles-left::before,
+html[data-theme="luna"] .luna-bubbles-left::before {
+  animation-duration: 6.2s;
+  animation-delay: -2.4s;
 }
 
 html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-bubbles::before,
@@ -709,8 +737,28 @@ html[data-theme="luna"] .luna-yellow {
   opacity: .86;
 }
 
+html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-teal,
+html[data-theme="luna"] .luna-teal {
+  --fish-body: radial-gradient(circle at 83% 41%, #091d24 0 4%, #e8ffff 4.5% 6%, transparent 7%),
+    linear-gradient(155deg, #9cf8f0, #34cfc2 52%, #0e7a86 92%);
+  --fish-tail: linear-gradient(#b8fff9, #1f9ea6);
+  top: 44%;
+  width: clamp(24px, 3.6cqw, 34px);
+  animation-duration: 41s;
+  animation-delay: -11s;
+  animation-direction: reverse;
+  opacity: .74;
+}
+
+html[data-theme="3d"] :where(#threeDBackground[data-scene="aquarium"]) .luna-teal span,
+html[data-theme="luna"] .luna-teal span {
+  transform: scaleX(-1);
+}
+
 /* One shared data flag pauses compositor animations for hidden tabs, user
    motion preferences and lifecycle suspension without losing their phase. */
+html[data-theme="3d"] #threeDBackground[data-scene="aquarium"][data-playing="false"] .luna-caustics,
+html[data-theme="luna"] #aquariumBackground[data-playing="false"] .luna-caustics,
 html[data-theme="3d"] #threeDBackground[data-scene="aquarium"][data-playing="false"] .luna-fish,
 html[data-theme="luna"] #aquariumBackground[data-playing="false"] .luna-fish,
 html[data-theme="3d"] #threeDBackground[data-scene="aquarium"][data-playing="false"] .luna-bubbles::before,
@@ -720,16 +768,24 @@ html[data-theme="luna"] #aquariumBackground[data-playing="false"] .luna-fish spa
   animation-play-state: paused;
 }
 
+@keyframes luna-caustics-sway {
+  0% { transform: translate3d(-14px, 0, 0) skewX(-2deg); opacity: .72; }
+  50% { transform: translate3d(8px, 4px, 0) skewX(1.5deg); opacity: 1; }
+  100% { transform: translate3d(18px, -2px, 0) skewX(3deg); opacity: .78; }
+}
+
 @keyframes luna-bubbles-rise {
   to { transform: translateY(-112px); }
 }
 
 @keyframes luna-fish-swim {
-  0% { transform: translate3d(-70px, 1px, 0); }
-  25% { transform: translate3d(calc(25cqw - 48px), -5px, 0); }
-  50% { transform: translate3d(calc(50cqw - 25px), 7px, 0); }
-  75% { transform: translate3d(calc(75cqw - 2px), -4px, 0); }
-  100% { transform: translate3d(calc(100cqw + 22px), 2px, 0); }
+  0% { transform: translate3d(-70px, 2px, 0); }
+  16% { transform: translate3d(calc(16cqw - 54px), -9px, 0); }
+  33% { transform: translate3d(calc(33cqw - 38px), 8px, 0); }
+  50% { transform: translate3d(calc(50cqw - 22px), -10px, 0); }
+  68% { transform: translate3d(calc(68cqw - 6px), 9px, 0); }
+  84% { transform: translate3d(calc(84cqw + 10px), -7px, 0); }
+  100% { transform: translate3d(calc(100cqw + 26px), 3px, 0); }
 }
 
 @keyframes luna-fish-tail {
@@ -779,6 +835,8 @@ html[data-theme="luna"] #aquariumBackground[data-playing="false"] .luna-fish spa
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html[data-theme="3d"]:not([data-background-motion="on"]) #threeDBackground[data-scene="aquarium"] .luna-caustics,
+  html[data-theme="luna"]:not([data-background-motion="on"]) #aquariumBackground .luna-caustics,
   html[data-theme="3d"]:not([data-background-motion="on"]) #threeDBackground[data-scene="aquarium"] .luna-fish,
   html[data-theme="luna"]:not([data-background-motion="on"]) #aquariumBackground .luna-fish,
   html[data-theme="3d"]:not([data-background-motion="on"]) #threeDBackground[data-scene="aquarium"] .luna-bubbles::before,

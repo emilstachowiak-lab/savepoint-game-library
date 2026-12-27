@@ -16,9 +16,12 @@ const AERO_COLOR_KEY = 'savepoint-background-color-v1';
 const configurations = [
   { theme: 'dos', backgroundKey: 'savepoint-dos-background-v1', animated: 'matrix', key: 'savepoint-dos-classic-color-v1', property: '--dos-classic-color', defaultColor: '#080a0a' },
   { theme: 'classic', backgroundKey: 'savepoint-classic-background-v1', animated: 'maze', key: 'savepoint-classic-desktop-color-v1', property: '--classic-desktop-color', defaultColor: '#008080' },
+  { theme: 'classic2', key: 'savepoint-classic2-desktop-color-v1', property: '--classic2-desktop-color', defaultColor: '#376f9b' },
   { theme: 'classic3', backgroundKey: 'savepoint-classic3-background-v1', animated: 'pipes', key: 'savepoint-classic3-desktop-color-v1', property: '--classic3-desktop-color', defaultColor: '#3a6ea5' },
   { theme: 'platinum', key: 'savepoint-platinum-desktop-color-v1', property: '--platinum-desktop-color', defaultColor: '#858da8' },
+  { theme: 'aqua', key: 'savepoint-aqua-desktop-color-v1', property: '--aqua-desktop-color', defaultColor: '#198dcd' },
   { theme: 'bee', key: 'savepoint-bee-desktop-color-v1', property: '--bee-desktop-color', defaultColor: '#07486d' },
+  { theme: 'longhorn', key: 'savepoint-longhorn-desktop-color-v1', property: '--longhorn-desktop-color', defaultColor: '#0a2b61' },
   { theme: '3d', key: 'savepoint-3d-background-color-v1', property: '--three-d-background-color', defaultColor: '#2d1b2a' }
 ];
 const game = { id: 'static-color-demo', title: 'Synthetic color game', platform: 'PC', edition: 'Fizyczne', status: 'Do ogrania', coverUrl: '', createdAt: 1 };
@@ -79,7 +82,7 @@ function colorHarness(entries = [], { blocked = false, renderers = true } = {}) 
   assert(script, 'The static color module must be included in the application');
   assert(html.indexOf(script[0]) < html.indexOf('</head>'), 'Saved colors must restore before the page paints');
   assert(!/\b(?:defer|async)\b/.test(script[0]), 'Pre-paint color restoration must not wait for deferred scripts');
-  const restoredColors = ['#A1B2C3', '#00AaBB', '#EEDDCC', '#789AbC', '#BC9A78', '#2569AE'];
+  const restoredColors = ['#A1B2C3', '#00AaBB', '#2E5D4B', '#EEDDCC', '#789AbC', '#1177AA', '#BC9A78', '#154478', '#2569AE'];
   const test = colorHarness(configurations.map((config, index) => [config.key, restoredColors[index]]));
   assert.equal(test.earlyBeeCustom, 'true', 'A saved custom Bee palette must be available before painting');
   for (const [index, config] of configurations.entries()) {
@@ -143,7 +146,7 @@ function colorHarness(entries = [], { blocked = false, renderers = true } = {}) 
 }
 
 {
-  const selected = ['#123456', '#abcdef', '#987654', '#456789', '#654321', '#2060ac'];
+  const selected = ['#123456', '#abcdef', '#335577', '#987654', '#456789', '#226688', '#654321', '#113355', '#2060ac'];
   const test = colorHarness(configurations.map((config, index) => [config.key, selected[index]]));
   test.choose('classic');
   test.fire(test.reset, 'click');
@@ -154,7 +157,7 @@ function colorHarness(entries = [], { blocked = false, renderers = true } = {}) 
   test.choose('dos');
   assert.equal(test.color.value, selected[0]);
   test.choose('classic3');
-  assert.equal(test.color.value, selected[2]);
+  assert.equal(test.color.value, selected[3]);
   console.log('PASS: resetting one saved background leaves other saved colors intact');
 }
 
@@ -289,7 +292,7 @@ function colorHarness(entries = [], { blocked = false, renderers = true } = {}) 
 {
   const bee = configurations.find(config => config.theme === 'bee');
   const others = configurations.filter(config => config !== bee);
-  const saved = others.map((config, index) => [config.key, ['#123456', '#234567', '#345678', '#456789', '#56789a'][index]]);
+  const saved = others.map((config, index) => [config.key, ['#123456', '#234567', '#2b5577', '#345678', '#456789', '#1e7799', '#184477', '#56789a'][index]]);
   const test = colorHarness([
     ...saved, [bee.key, '#Ac42F0'], [AERO_COLOR_KEY, '#8b2fcb'],
     ['savepoint-dos-background-v1', 'matrix'],
