@@ -95,10 +95,10 @@ button:disabled {
   margin: 28px auto 36px;
   padding: 0 22px 18px;
   position: relative;
-  border: 1px solid #f5fcff;
+  border: 1px solid #ffffff;
   border-radius: 11px;
-  background: linear-gradient(135deg,#e9f4fb,#d7eaf5);
-  box-shadow: 0 16px 40px #00142655,0 0 0 5px #c1e8ff21,inset 0 1px #fff;
+  background: linear-gradient(155deg,#f1f9fe,#d7eaf6);
+  box-shadow: 0 16px 40px #00142660,0 0 0 5px #c7ecff36,inset 0 2px 0 #ffffff;
 }
 
 .topbar {
@@ -134,7 +134,7 @@ button:disabled {
   font-size: 12px;
   font-style: normal;
   font-weight: 400;
-  color: #56778c;
+  color: #36596e;
   letter-spacing: 0;
 }
 
@@ -773,7 +773,7 @@ html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
   height: 100%;
   display: block;
   object-fit: contain;
-  filter: drop-shadow(0 3px 4px #183f5745);
+  filter: drop-shadow(0 4px 7px #0b335048);
 }
 
 .cover:after {
@@ -883,9 +883,9 @@ html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: #526d80;
-  background: #e6eef4;
-  border: 1px solid #c1d4df;
+  color: #17486d;
+  background: #dceefa;
+  border: 1px solid #8ebcda;
   border-radius: 3px;
   padding: 3px 5px;
   line-height: 1.4;
@@ -899,15 +899,15 @@ html[data-theme="aero"] #bulkDelete:hover:not(:disabled) {
 }
 
 .status.ograna {
-  color: #316e4e;
-  background: #e2f1e8;
-  border-color: #c0ddca;
+  color: #19542b;
+  background: #d8f3df;
+  border-color: #79bc8b;
 }
 
 .status.w-trakcie {
-  color: #8d5a27;
-  background: #fff0db;
-  border-color: #e4d0ac;
+  color: #6b4509;
+  background: #fff1d4;
+  border-color: #d4ad5b;
 }
 
 .card-menu {

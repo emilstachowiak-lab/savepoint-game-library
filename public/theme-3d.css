@@ -263,13 +263,13 @@ html[data-theme="3d"] .theme3d-platforms {
   max-width: calc(100% - 18px);
   max-height: 110px;
   overflow: auto;
-  scrollbar-color: #926578 #572637;
+  scrollbar-color: color-mix(in srgb, var(--three-d-backdrop-glow, #926578) 65%, #d6b6c4) color-mix(in srgb, var(--three-d-backdrop-glow, #572637) 75%, #1d1018);
   margin: 12px auto 0;
   padding: 4px;
-  border: 1px solid #f4b1bd2e;
+  border: 1px solid color-mix(in srgb, var(--three-d-backdrop-glow, #562332) 45%, #ffffff42);
   border-radius: 22px;
-  background: #562332;
-  box-shadow: inset 0 1px #ffffff14, 0 6px 26px #0b060931;
+  background: color-mix(in srgb, var(--three-d-backdrop-glow, #562332) 72%, #1d1018);
+  box-shadow: inset 0 1px #ffffff1c, 0 6px 26px #0b060940;
 }
 
 html[data-theme="3d"] .theme3d-platforms button[data-theme3d-platform] {
@@ -332,10 +332,11 @@ html[data-theme="3d"] .theme3d-stage::after {
   position: absolute;
   z-index: -1;
   inset: calc(var(--case-top) + var(--case-h) - 9px) 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--three-d-backdrop-glow, #b884a4) 40%, #ffffff2b);
   pointer-events: none;
   background:
-    radial-gradient(ellipse 56% 46% at 50% 0%, #7c526e54, transparent),
-    linear-gradient(180deg, #3b283629, var(--three-d-backdrop-shadow, #131019) 82%);
+    radial-gradient(ellipse 60% 42% at 50% 0%, color-mix(in srgb, var(--three-d-backdrop-glow, #7c526e) 55%, #ffffff22), transparent),
+    linear-gradient(180deg, #3b283630, var(--three-d-backdrop-shadow, #131019) 82%);
 }
 
 html[data-theme="3d"] .theme3d-shelf {
@@ -554,6 +555,16 @@ html[data-theme="3d"] .theme3d-reflection-art {
 html[data-theme="3d"] .theme3d-selection {
   position: relative;
   z-index: 10;
+  width: fit-content;
+  max-width: min(100%, 640px);
+  margin: 0 auto;
+  padding: 8px 18px 10px;
+  border: 1px solid #ffffff1a;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--three-d-backdrop-shadow, #0f0d13) 74%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px #0000004d;
   pointer-events: none;
   text-align: center;
   text-shadow: 0 2px 8px #140d179c;

@@ -319,6 +319,11 @@ html:is([data-theme="saturn"], [data-theme="saturnjp"]) .topbar {
   box-shadow: none;
 }
 
+html[data-theme="saturnjp"] .topbar {
+  border-bottom: 3px solid #2b384d;
+  box-shadow: 0 1px 0 #ffffff85;
+}
+
 html:is([data-theme="saturn"], [data-theme="saturnjp"]) .brand {
   color: var(--skin-title);
   letter-spacing: 0.6px;
@@ -393,6 +398,11 @@ html:is([data-theme="saturn"], [data-theme="saturnjp"]) .console-navigation .con
   filter: brightness(1.08);
 }
 
+html[data-theme="saturnjp"] .console-navigation .console-nav-item:hover:not(:disabled) {
+  border-color: #185bd1;
+  box-shadow: inset 0 1px 0 var(--saturn-bevel-hi), 0 0 0 1px #185bd166, 0 4px 10px #185bd129;
+}
+
 html:is([data-theme="saturn"], [data-theme="saturnjp"]) .console-navigation .console-nav-item:focus-visible {
   outline-color: var(--lime);
 }
@@ -428,6 +438,14 @@ html:is([data-theme="saturn"], [data-theme="saturnjp"]) .stats {
   background: var(--saturn-lcd-bg);
   box-shadow: inset 0 3px 12px #000000cc, 0 1px 0 var(--saturn-bevel-hi);
   overflow: hidden;
+}
+
+html[data-theme="saturn"] .stats {
+  border-top: 3px solid #5ee6ff;
+}
+
+html[data-theme="saturnjp"] .stats {
+  border-top: 3px solid #2d79f2;
 }
 
 html:is([data-theme="saturn"], [data-theme="saturnjp"]) .stats::after {
@@ -547,6 +565,18 @@ html:is([data-theme="saturn"], [data-theme="saturnjp"]) .game-card:focus-within 
   box-shadow: var(--skin-card-shadow), 0 0 0 1px var(--saturn-accent-glow);
 }
 
+html[data-theme="saturn"] .game-card:hover,
+html[data-theme="saturn"] .game-card:focus-within {
+  border-color: #5ee6ff;
+  box-shadow: var(--skin-card-shadow), 0 0 14px #2d8cff45;
+}
+
+html[data-theme="saturnjp"] .game-card:hover,
+html[data-theme="saturnjp"] .game-card:focus-within {
+  border-color: #185bd1;
+  box-shadow: var(--skin-card-shadow), 0 0 0 1px #185bd188, 0 5px 14px #185bd12b;
+}
+
 html:is([data-theme="saturn"], [data-theme="saturnjp"]) .game-card .game-title {
   grid-column: 2;
   grid-row: 1;
@@ -617,6 +647,23 @@ html:is([data-theme="saturn"], [data-theme="saturnjp"]) .status.w-trakcie {
 /* Buttons, dialogs, auth card and dark-mode contrast safeguards */
 html:is([data-theme="saturn"], [data-theme="saturnjp"]) :is(.primary, .secondary, .danger, .app-menu-toggle, .icon-btn, .close, .platform-tab) {
   text-shadow: none;
+}
+
+html[data-theme="saturn"] .icon-btn {
+  border-color: #5372a6;
+  background: linear-gradient(180deg, #2d3e61 0%, #19253e 100%);
+  color: #e6f1ff;
+}
+
+html[data-theme="saturn"] .icon-btn:hover {
+  border-color: #5ee6ff;
+  background: linear-gradient(180deg, #364d78 0%, #1f3052 100%);
+  color: #ffffff;
+  box-shadow: 0 0 8px #5ee6ff40;
+}
+
+html[data-theme="saturn"] .icon-btn .ui-icon {
+  color: currentColor;
 }
 
 html:is([data-theme="saturn"], [data-theme="saturnjp"]) .auth-brand {
