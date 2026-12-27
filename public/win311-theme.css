@@ -135,12 +135,31 @@ html[data-theme="win311"][data-win311-wallpaper="checker"] body {
   background-size: 4px 4px;
 }
 
-/* Main window frame: 1px black inner + 3px border + 1px black outer (zero blur) */
+/* Main window frame: 1px black inner + 3px border + 1px black outer (zero blur)
+   with authentic 8-notch Windows 3.11 corner resize ticks. */
 html[data-theme="win311"] :is(.app, .auth-card) {
+  position: relative;
   border: 1px solid #000000;
   border-radius: 0;
   background: var(--w311-workspace);
   box-shadow: 0 0 0 3px var(--w311-border), 0 0 0 4px #000000;
+}
+
+html[data-theme="win311"] :is(.app, .auth-card)::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  pointer-events: none;
+  z-index: 6;
+  background:
+    linear-gradient(#000000, #000000) 0 22px / 4px 1px no-repeat,
+    linear-gradient(#000000, #000000) 100% 22px / 4px 1px no-repeat,
+    linear-gradient(#000000, #000000) 0 calc(100% - 22px) / 4px 1px no-repeat,
+    linear-gradient(#000000, #000000) 100% calc(100% - 22px) / 4px 1px no-repeat,
+    linear-gradient(#000000, #000000) 22px 0 / 1px 4px no-repeat,
+    linear-gradient(#000000, #000000) calc(100% - 22px) 0 / 1px 4px no-repeat,
+    linear-gradient(#000000, #000000) 22px 100% / 1px 4px no-repeat,
+    linear-gradient(#000000, #000000) calc(100% - 22px) 100% / 1px 4px no-repeat;
 }
 
 /* Authentic Windows 3.11 Title Bar: solid navy/accent, centered bold white text,
@@ -319,6 +338,14 @@ html[data-theme="win311"] :is(button, input, select, a):focus-visible {
 /* Hero area */
 html[data-theme="win311"] .hero {
   padding-top: 18px;
+}
+
+html[data-theme="win311"][data-win311-scheme="hotdog"] .hero {
+  margin: 14px 0 12px;
+  padding: 14px 16px;
+  border: 1px solid #000000;
+  background: #c0c0c0;
+  box-shadow: inset 1px 1px 0 #ffffff, inset -1px -1px 0 #808080;
 }
 
 html[data-theme="win311"] .hero .eyebrow {
@@ -516,6 +543,12 @@ html[data-theme="win311"] .status.ograna {
 html[data-theme="win311"] .status.w-trakcie {
   border-color: #000000;
   background: #ffff00;
+  color: #000000;
+}
+
+html[data-theme="win311"][data-win311-scheme="hotdog"] .status.w-trakcie {
+  border-color: #000000;
+  background: #ffffff;
   color: #000000;
 }
 

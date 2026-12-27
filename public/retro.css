@@ -135,12 +135,12 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
 html[data-theme="classic2"] .hero {
   margin: 16px 0 14px;
   padding: 18px 15px;
-  border-left: 5px solid #76a76a;
-  background: #f8faf7;
-  box-shadow: inset 0 -1px #afbdc4;
+  border-left: 5px solid #376f9b;
+  background: #f2f6fa;
+  box-shadow: inset 0 -1px #a6bccd;
 }
 
-html[data-theme="classic2"] .hero .eyebrow { color: #3d6b48; }
+html[data-theme="classic2"] .hero .eyebrow { color: #265178; }
 
 html[data-theme="classic3"] .hero {
   margin: 16px 0 14px;
@@ -256,6 +256,21 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
   text-shadow: none;
 }
 
+html[data-theme="classic"] .game-card {
+  border-color: #c0c0c0;
+  box-shadow: inset 1px 1px #fff, inset 2px 2px #dfdfdf, inset -1px -1px #000, inset -2px -2px #808080;
+}
+
+html[data-theme="classic"] :is(.cover, .cover-preview-frame) {
+  background: #fff;
+}
+
+html[data-theme="classic"] .game-title {
+  border-bottom-color: #404040;
+  background: #000080;
+  color: #fff;
+}
+
 html[data-theme="classic3"] .game-title { background: #0a246a; color: #fff; }
 
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.platform-chip, .status, .selected-platform-chip) {
@@ -268,8 +283,11 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
 
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .status.ograna { background: #dee6d5; color: #284225; }
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .status.w-trakcie { background: #f0e7cb; color: #63461d; }
+html[data-theme="classic"] .status { border-color: #808080; background: #dcdcdc; color: #161616; }
+html[data-theme="classic"] .status.ograna { border-color: #5c8556; background: #d3e8c8; color: #174014; }
+html[data-theme="classic"] .status.w-trakcie { border-color: #9e7d34; background: #f7e6b5; color: #523407; }
 html[data-theme="classic2"] .platform-chip { background: #e7eef3; }
-html[data-theme="classic3"] :is(.platform-chip, .status) { background: #e6e5e1; color: #222; }
+html[data-theme="classic3"] .platform-chip { background: #e6e5e1; color: #222; }
 
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .empty {
   border-color: #808080;
@@ -335,7 +353,7 @@ html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]
 }
 
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) :is(.auth-brand-eyebrow, .auth-brand-description) { color: var(--muted); }
-html[data-theme="classic2"] .auth-brand { border-left: 5px solid #76a76a; background: #f8faf7; }
+html[data-theme="classic2"] .auth-brand { border-left: 5px solid #376f9b; background: #f2f6fa; }
 
 html:is([data-theme="classic"], [data-theme="classic2"], [data-theme="classic3"]) .auth-body {
   padding: var(--retro-auth-padding);
