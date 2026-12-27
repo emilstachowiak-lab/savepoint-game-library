@@ -58,7 +58,7 @@ function mazeHarness(options = {}) {
   assert.equal(drawing.allocations.length, 0, 'Loading maze.js must allocate no image');
   assert.equal(drawing.events.length, 0, 'Loading maze.js must draw no scene');
   assert.equal(scheduled.size, 0, 'Loading maze.js must start no animation');
-  const renderer = window.SavepointMaze.create(drawing.main, () => { failures += 1; });
+  const renderer = window.SavepointMaze.create(drawing.main, () => { failures += 1; }, options.createOptions);
   return {
     drawing, context, renderer, scheduled,
     get failures() { return failures; },
@@ -86,7 +86,8 @@ function assertOpaqueFrame(test) {
 }
 
 {
-  const test = mazeHarness();
+  const deterministic = { createOptions: { seed: 9801968, style: 'brick' } };
+  const test = mazeHarness(deterministic);
   assert(test.renderer);
   assert.equal(test.frames(), 1, 'A paused scene must have a useful initial frame');
   assertOpaqueFrame(test);
@@ -101,8 +102,16 @@ function assertOpaqueFrame(test) {
     if (r > g * 1.1 && g > b * 1.3 && g > 35) gold += 1;
   }
   assert(colors.size > 500, 'Texture grain must produce more than flat polygon fills');
-  assert(red > 1000 && gray > 1000 && gold > 1000, 'Initial corridor must contain red brick, gray ceiling and golden floor');
-  assert.equal(test.hash(), mazeHarness().hash(), 'Seeded materials and initial route must be reproducible');
+  assert(red > 1000 && gray > 1000 && gold > 1000, 'Initial brick corridor must contain red brick, gray ceiling and golden floor');
+  assert.equal(test.hash(), mazeHarness(deterministic).hash(), 'Explicitly seeded materials and initial route must be reproducible');
+  const stone = mazeHarness({ createOptions: { seed: 9801968, style: 'stone' } });
+  const wood = mazeHarness({ createOptions: { seed: 9801968, style: 'wood' } });
+  assertOpaqueFrame(stone);
+  assertOpaqueFrame(wood);
+  assert.notEqual(stone.hash(), test.hash(), 'Stone texture set must differ from red brick');
+  assert.notEqual(wood.hash(), test.hash(), 'Wood texture set must differ from red brick');
+  stone.renderer.destroy();
+  wood.renderer.destroy();
   const allocations = test.drawing.allocations.length;
   test.drawing.clear();
   assert.equal(test.renderer.resize(), true);
@@ -116,13 +125,12 @@ function assertOpaqueFrame(test) {
   test.advance(10);
   test.advance(10);
   test.advance(10);
-  test.advance(10);
-  assert.equal(test.frames(), 1, 'Sub-50ms steps must not trigger a textured paint');
+  assert.equal(test.frames(), 1, 'Sub-33ms steps must not trigger a textured paint');
   test.advance(10);
   assert.equal(test.frames(), 2);
   assert.notEqual(test.hash(), initial, 'Camera movement must change the projected scene');
   for (let index = 0; index < 100; index += 1) test.advance(10);
-  assert(test.frames() <= 22, 'The one-second paint budget must stay at 20fps plus boundary frames');
+  assert(test.frames() <= 33, 'The one-second paint budget must stay at 30fps plus boundary frames');
   test.renderer.setPlaying(false);
   assert.equal(test.scheduled.size, 0);
   test.drawing.clear();

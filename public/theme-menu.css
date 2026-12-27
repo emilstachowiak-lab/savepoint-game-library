@@ -158,6 +158,16 @@ html[data-theme="liquidglass"] #appMenu {
   font-size: 12px;
 }
 
+/* Any theme running one of the 10 optional extra animated scenes exposes motion. */
+html[data-extra-background="active"] #appShell #appMenu .background-motion-control:not([hidden]) {
+  display: inline-flex;
+}
+
+html[data-theme="aero"] #appShell #appMenu .aero-bokeh-control:not([hidden]),
+html[data-theme="3d"][data-three-d-background="aero"] #appShell #appMenu .aero-bokeh-control:not([hidden]) {
+  display: inline-flex;
+}
+
 #appMenu .background-motion-control input {
   flex: 0 0 auto;
   width: 16px;

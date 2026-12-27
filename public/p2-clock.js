@@ -81,6 +81,16 @@
     let mist = null;
     let context = null;
     const TAU = Math.PI * 2;
+    const memoryTowers = [
+      { rx: 0.06, ry: 0.24, w: 0.022, h: 0.13, phase: 0.2, hue: '110,178,255' },
+      { rx: 0.11, ry: 0.34, w: 0.017, h: 0.09, phase: 1.5, hue: '136,154,255' },
+      { rx: 0.07, ry: 0.76, w: 0.025, h: 0.14, phase: 2.6, hue: '98,188,255' },
+      { rx: 0.13, ry: 0.83, w: 0.016, h: 0.085, phase: 3.8, hue: '150,142,255' },
+      { rx: 0.93, ry: 0.22, w: 0.023, h: 0.135, phase: 1.1, hue: '96,204,255' },
+      { rx: 0.88, ry: 0.31, w: 0.016, h: 0.085, phase: 2.3, hue: '132,162,255' },
+      { rx: 0.92, ry: 0.75, w: 0.024, h: 0.13, phase: 4.1, hue: '114,182,255' },
+      { rx: 0.86, ry: 0.84, w: 0.017, h: 0.09, phase: 5.2, hue: '148,140,255' }
+    ];
 
     function releaseBitmaps() {
       try { if (canvas) canvas.width = canvas.height = 1; } catch {}
@@ -180,6 +190,77 @@
       context.fillRect(0, 0, width, height);
     }
 
+    // Subtle translucent crystal "memory card" towers floating in the outer
+    // corners of the mist, well outside the central clock and application frame.
+    function drawCrystalTowers(time) {
+      const unit = Math.min(width, height);
+      context.save();
+      context.globalCompositeOperation = 'screen';
+      for (const tower of memoryTowers) {
+        const tx = width * tower.rx;
+        const bob = Math.sin(time * 0.35 + tower.phase) * unit * 0.014;
+        const ty = height * tower.ry + bob;
+        const tw = Math.max(10, unit * tower.w);
+        const th = Math.max(36, unit * tower.h);
+        const bevel = tw * 0.36;
+        const grad = context.createLinearGradient(tx - tw, ty - th * 0.5, tx + tw, ty + th * 0.5);
+        grad.addColorStop(0, `rgba(${tower.hue},0.22)`);
+        grad.addColorStop(0.5, `rgba(${tower.hue},0.09)`);
+        grad.addColorStop(1, `rgba(${tower.hue},0.02)`);
+        context.fillStyle = grad;
+        context.fillRect(tx - tw * 0.5, ty - th * 0.5, tw, th);
+        // Subtle 3D top prism facet and crisp glass edge
+        context.beginPath();
+        context.moveTo(tx - tw * 0.5, ty - th * 0.5);
+        context.lineTo(tx - tw * 0.5 + bevel, ty - th * 0.5 - bevel * 0.6);
+        context.lineTo(tx + tw * 0.5 + bevel, ty - th * 0.5 - bevel * 0.6);
+        context.lineTo(tx + tw * 0.5, ty - th * 0.5);
+        context.closePath();
+        context.fillStyle = `rgba(${tower.hue},0.28)`;
+        context.fill();
+        context.strokeStyle = `rgba(196,228,255,0.22)`;
+        context.lineWidth = 0.8;
+        context.strokeRect(tx - tw * 0.5, ty - th * 0.5, tw, th);
+      }
+      context.restore();
+    }
+
+    // Delicate outer dial ring and enhanced cyan nebula aura around the active hour.
+    function drawDialAccent(model, scene) {
+      const outerR = scene.unit * 1.72;
+      const activeAngle = TAU * model.activeHour / 12;
+      const activePoint = project(
+        P2ClockMath.rotate([Math.sin(activeAngle) * 1.15, -Math.cos(activeAngle) * 1.15, 0], model.axis, model.faceAngle),
+        scene
+      );
+      context.save();
+      context.globalCompositeOperation = 'screen';
+      context.strokeStyle = 'rgba(110,196,255,0.16)';
+      context.lineWidth = 1;
+      context.beginPath();
+      context.arc(scene.x, scene.y, outerR, 0, TAU);
+      context.stroke();
+      for (let i = 0; i < 12; i += 1) {
+        const angle = TAU * i / 12;
+        const inner = i === model.activeHour ? outerR * 0.94 : outerR * 0.97;
+        const outer = outerR * 1.03;
+        context.strokeStyle = i === model.activeHour ? 'rgba(130,236,255,0.58)' : 'rgba(140,185,255,0.22)';
+        context.lineWidth = i === model.activeHour ? 1.8 : 0.9;
+        context.beginPath();
+        context.moveTo(scene.x + Math.sin(angle) * inner, scene.y - Math.cos(angle) * inner);
+        context.lineTo(scene.x + Math.sin(angle) * outer, scene.y - Math.cos(angle) * outer);
+        context.stroke();
+      }
+      const auraR = scene.unit * 0.95;
+      const aura = context.createRadialGradient(activePoint.x, activePoint.y, 0, activePoint.x, activePoint.y, auraR);
+      aura.addColorStop(0, 'rgba(104,234,255,0.34)');
+      aura.addColorStop(0.45, 'rgba(66,162,255,0.14)');
+      aura.addColorStop(1, 'rgba(40,98,255,0)');
+      context.fillStyle = aura;
+      context.fillRect(activePoint.x - auraR, activePoint.y - auraR, auraR * 2, auraR * 2);
+      context.restore();
+    }
+
     function project(point, scene) {
       const perspective = 5 / (5 + point[2]);
       return { x: scene.x + point[0] * scene.unit * perspective,
@@ -223,12 +304,12 @@
             u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
           const length = Math.hypot(...normal) || 1;
           const lighting = Math.abs((-normal[0] * 0.34 - normal[1] * 0.48 - normal[2] * 0.81) / length);
-          const brightness = liquid ? 0.8 + lighting * 0.3 : 0.45 + lighting * 0.7;
-          const base = liquid ? [223, 230, 255] : active ? [165, 174, 255] : [141, 130, 255];
+          const brightness = liquid ? 0.84 + lighting * 0.32 : 0.45 + lighting * 0.7;
+          const base = liquid ? [210, 242, 255] : active ? [154, 212, 255] : [141, 130, 255];
           const color = base.map(channel => Math.min(255, Math.round(channel * brightness)));
           items.push({ type: 'face', points: face.map(vertex => project(vertex, scene)),
             z: face.reduce((sum, vertex) => sum + vertex[2], 0) / face.length,
-            color, alpha: liquid ? 0.9 : 0.72, liquid, active });
+            color, alpha: liquid ? 0.92 : 0.72, liquid, active });
         }
       }
       surface(0.56, 1.58, 0.105, false);
@@ -241,8 +322,8 @@
       const color = item.color.join(',');
       context.fillStyle = `rgba(${color},${item.alpha})`;
       context.fill();
-      context.strokeStyle = item.liquid ? 'rgba(220,236,255,.55)' : 'rgba(161,170,255,.27)';
-      context.lineWidth = item.liquid ? 0.75 : 0.55;
+      context.strokeStyle = item.liquid ? 'rgba(186,244,255,.65)' : item.active ? 'rgba(148,224,255,.42)' : 'rgba(161,170,255,.27)';
+      context.lineWidth = item.liquid ? 0.85 : 0.55;
       context.stroke();
     }
     function drawOrb(item) {
@@ -294,8 +375,10 @@
       context.shadowBlur = 0;
       if (playing) mistTime = time;
       drawTunnel(mistTime);
+      drawCrystalTowers(mistTime);
       const scene = { x: width / 2, y: height * 0.49,
         unit: Math.min(width * 0.42, height * 0.4) / 1.68 };
+      drawDialAccent(model, scene);
       drawTrails(time, scene);
       const items = [];
       for (let index = 0; index < 12; index += 1) crystal(index, model, time, scene, items);
@@ -322,7 +405,8 @@
     function tick(timestamp) {
       frame = null;
       if (disposed || failed || !active) return;
-      if (timestamp - lastPaint >= 1000 / 24) {
+      // Smooth 30fps refresh for fluid orb trails on modern monitors.
+      if (timestamp - lastPaint >= 1000 / 30) {
         lastPaint = timestamp;
         if (!safePaint()) return;
       }
@@ -360,7 +444,7 @@
     function setState(next = {}) {
       if (disposed || failed) return;
       const nextActive = next.active === true;
-      const nextPlaying = next.playing === true;
+      const nextPlaying = nextActive && Boolean(next.playing);
       if (nextActive === active && nextPlaying === playing) return;
       stop();
       active = nextActive;

@@ -87,6 +87,80 @@ button:disabled {
   background: linear-gradient(155deg,#031c52,#0759a4 48%,#062352);
 }
 
+/* Optional Aero bokeh light dust: pure CSS compositor motion with independent toggle. */
+.xmb-bokeh-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+html[data-aero-bokeh="off"] .xmb-bokeh-layer {
+  display: none;
+}
+
+.xmb-bokeh-mote {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.56) 0%, rgba(210, 240, 255, 0.18) 52%, transparent 72%);
+  pointer-events: none;
+  animation: xmb-bokeh-drift 18s ease-in-out infinite alternate;
+}
+
+.xmb-bokeh-mote:nth-child(1) { left: 8%; top: 18%; width: 14px; height: 14px; animation-duration: 16s; animation-delay: -2s; }
+.xmb-bokeh-mote:nth-child(2) { left: 19%; top: 68%; width: 10px; height: 10px; animation-duration: 21s; animation-delay: -7s; }
+.xmb-bokeh-mote:nth-child(3) { left: 28%; top: 28%; width: 18px; height: 18px; opacity: .52; animation-duration: 24s; animation-delay: -11s; }
+.xmb-bokeh-mote:nth-child(4) { left: 37%; top: 82%; width: 12px; height: 12px; animation-duration: 19s; animation-delay: -4s; }
+.xmb-bokeh-mote:nth-child(5) { left: 46%; top: 14%; width: 9px; height: 9px; animation-duration: 17s; animation-delay: -9s; }
+.xmb-bokeh-mote:nth-child(6) { left: 55%; top: 56%; width: 16px; height: 16px; opacity: .48; animation-duration: 23s; animation-delay: -3s; }
+.xmb-bokeh-mote:nth-child(7) { left: 64%; top: 24%; width: 11px; height: 11px; animation-duration: 20s; animation-delay: -13s; }
+.xmb-bokeh-mote:nth-child(8) { left: 73%; top: 74%; width: 15px; height: 15px; opacity: .58; animation-duration: 18s; animation-delay: -6s; }
+.xmb-bokeh-mote:nth-child(9) { left: 82%; top: 19%; width: 20px; height: 20px; opacity: .44; animation-duration: 26s; animation-delay: -15s; }
+.xmb-bokeh-mote:nth-child(10) { left: 89%; top: 48%; width: 10px; height: 10px; animation-duration: 15s; animation-delay: -5s; }
+.xmb-bokeh-mote:nth-child(11) { left: 14%; top: 44%; width: 8px; height: 8px; animation-duration: 22s; animation-delay: -12s; }
+.xmb-bokeh-mote:nth-child(12) { left: 68%; top: 88%; width: 13px; height: 13px; animation-duration: 25s; animation-delay: -8s; }
+
+#xmbBackground[data-xmb-playing="false"] .xmb-bokeh-mote,
+#threeDBackground[data-playing="false"] .xmb-bokeh-mote,
+html[data-background-motion="off"] .xmb-bokeh-mote {
+  animation-play-state: paused;
+}
+
+@keyframes xmb-bokeh-drift {
+  0% { transform: translate3d(-18px, 14px, 0) scale(0.86); opacity: 0.28; }
+  50% { transform: translate3d(12px, -16px, 0) scale(1.08); opacity: 0.68; }
+  100% { transform: translate3d(28px, -28px, 0) scale(0.92); opacity: 0.34; }
+}
+
+/* Shared full-bleed stage for the 10 optional extra animated backgrounds. */
+#extraBackground {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  overflow: hidden;
+  contain: paint;
+  pointer-events: none;
+  background: #060912;
+}
+
+#extraBackground canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+html[data-theme="aero"]:not([data-theme-background="default"]) #xmbBackground {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-background-motion="on"]) .xmb-bokeh-mote {
+    animation-play-state: paused;
+  }
+}
+
 /* The collection shell sets a common width so its header, filters, summary
    tiles and cards line up. */
 .app {

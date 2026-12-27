@@ -22,7 +22,7 @@ html[data-theme="classic3"][data-classic3-background="pipes"] body {
 
 /* The background attribute gives this rule higher specificity than the
    retro rule that hides the motion controls by default. */
-html[data-theme="classic3"][data-classic3-background="pipes"] #appShell .background-motion-control {
+html[data-theme="classic3"]:is([data-classic3-background="pipes"], [data-classic3-background="starfield"]) #appShell .background-motion-control {
   display: inline-flex;
 }
 

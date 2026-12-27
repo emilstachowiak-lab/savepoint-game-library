@@ -8,6 +8,14 @@ html[data-theme="classic"][data-classic-background="classic"] body {
   background-color: var(--classic-desktop-color, #008080);
 }
 
+html[data-theme="classic2"][data-classic2-desktop-custom-color="true"]:is([data-theme-background="default"], :not([data-theme-background])) body {
+  background:
+    radial-gradient(ellipse 100% 114% at -24% 137%, var(--classic2-desktop-light, #6f9bb7) 0 48%, transparent 48.3%),
+    radial-gradient(ellipse 90% 103% at 108% -44%, #ffffff26 0 64%, transparent 64.4%),
+    linear-gradient(145deg, var(--classic2-desktop-light, #6f9bb7), var(--classic2-desktop-color, #376f9b) 62%, var(--classic2-desktop-dark, #325c84));
+  background-attachment: fixed;
+}
+
 html[data-theme="classic3"][data-classic3-background="classic"] body {
   background-color: var(--classic3-desktop-color, #3a6ea5);
 }
@@ -17,11 +25,32 @@ html[data-theme="platinum"] body {
   background-color: var(--platinum-desktop-color, #858da8);
 }
 
+html[data-theme="aqua"][data-aqua-desktop-custom-color="true"]:is([data-theme-background="default"], :not([data-theme-background])) body {
+  background:
+    radial-gradient(ellipse at 8% 0, #ffffff4d, transparent 50%),
+    radial-gradient(ellipse at 90% 100%, var(--aqua-desktop-dark, #063878) 0%, transparent 62%),
+    linear-gradient(125deg, var(--aqua-desktop-dark, #194579), var(--aqua-desktop-color, #198dcd) 48%, var(--aqua-desktop-light, #2e68aa));
+  background-attachment: fixed;
+}
+
 /* Only a custom Bee color replaces the woven palette. At its default, no rule
    here applies: seven-themes.css supplies the exact original desktop again. */
 html[data-theme="bee"][data-bee-desktop-custom-color="true"] body {
   background-color: var(--bee-desktop-color);
   background-image: repeating-linear-gradient(135deg, transparent 0 2px, var(--bee-desktop-sheen) 2px 3px, transparent 3px 6px), repeating-linear-gradient(45deg, var(--bee-desktop-shadow) 0 2px, var(--bee-desktop-highlight) 2px 3px, var(--bee-desktop-color) 3px 5px);
+}
+
+html[data-theme="longhorn"][data-longhorn-desktop-custom-color="true"]:is([data-theme-background="default"], :not([data-theme-background])) body {
+  background:
+    radial-gradient(ellipse at 80% 0%, var(--longhorn-desktop-glow, #64c9ff) 0, transparent 43%),
+    linear-gradient(151deg, transparent 33%, #ffffff18 34%, #ffffff38 35%, transparent 38%),
+    radial-gradient(ellipse at 35% 88%, var(--longhorn-desktop-color, #0a2b61) 0, var(--longhorn-desktop-deep, #03172d) 78%);
+  background-attachment: fixed;
+}
+
+html[data-theme="win311"][data-win311-wallpaper="solid"][data-win311-solid-custom-color="true"]:is([data-theme-background="default"], :not([data-theme-background])) body {
+  background-color: var(--win311-solid-color, #008080);
+  background-image: none;
 }
 
 /* These native controls live only in the authenticated Theme menu. */

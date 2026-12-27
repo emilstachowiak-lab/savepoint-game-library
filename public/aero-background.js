@@ -1,8 +1,9 @@
-// Render the original Aero desktop and manage its browser preferences.
+// Render the Aero desktop and manage its browser preferences.
 const AERO_BACKGROUND_COLOR_KEY = 'savepoint-background-color-v1';
 
-// The XMB background rasterizes two decorative ribbons at a fixed size per color.
-// The browser animates their transforms without repainting the canvas each frame.
+// The XMB background rasterizes three decorative ribbons at a fixed size per color.
+// The browser animates their transforms without repainting the canvas each frame,
+// while optional CSS-only bokeh motes add gentle depth with zero JS frame timers.
 function createEconomyXmb(stage, getColor, onError) {
   'use strict';
   const bitmapWidth = 768;
@@ -22,12 +23,20 @@ function createEconomyXmb(stage, getColor, onError) {
       edge: 'M-140 405C255 395 435 690 850 665S1410 370 1740 330',
       alpha: .32,
       width: 55
+    },
+    {
+      d: 'M-140 135C220 190 480 430 830 410S1340 140 1740 170L1740 285C1365 265 1175 565 825 545S230 315-140 275Z',
+      crest: 'M-140 195C235 245 495 495 828 470S1355 205 1740 225',
+      edge: 'M-140 135C220 190 480 430 830 410S1340 140 1740 170',
+      alpha: .24,
+      width: 72
     }
   ];
-  const periods = [4800, 6000];
+  const periods = [11500, 15000, 19000];
   const movement = [
     [[-.040, -.055, -.3], [.020, .035, .15], [.040, .055, .3], [-.020, -.035, -.15]],
-    [[.040, .070, .45], [-.025, -.030, -.2], [-.040, -.070, -.45], [.025, .030, .2]]
+    [[.040, .070, .45], [-.025, -.030, -.2], [-.040, -.070, -.45], [.025, .030, .2]],
+    [[-.035, .050, .28], [.030, -.045, -.24], [.035, -.050, -.28], [-.030, .045, .24]]
   ];
   let disposed = false;
   let playing = false;
@@ -36,12 +45,13 @@ function createEconomyXmb(stage, getColor, onError) {
   let generation = 0;
   let size = { width: 0, height: 0 };
   const layers = [];
+  let bokehLayer = null;
   const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
   function selectedColor() {
     const color = typeof getColor === 'function' ? getColor() : '';
     return /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#0874bc';
   }
-  function palette(hex) {
+  function analyzeColor(hex) {
     const rgb = parseInt(hex.slice(1), 16);
     const red = (rgb >> 16 & 255) / 255;
     const green = (rgb >> 8 & 255) / 255;
@@ -58,40 +68,59 @@ function createEconomyXmb(stage, getColor, onError) {
       hue = (sector * 60 + 360) % 360;
     }
     const saturation = delta ? delta / (1 - Math.abs(2 * light - 1)) : 0;
+    return { hue, saturation, light };
+  }
+  function palette(hex, forRibbon = false) {
+    const { hue, saturation, light } = analyzeColor(hex);
     // Normalize against the original Aero blue so a custom hue tints the
     // existing artwork while the default palette keeps its original balance.
     const strength = clamp(saturation / .918, 0, 1.1);
     const luminance = clamp(light / .3843, 0, 1.5);
+    const isVeryDark = light < .14;
+    const isVeryLight = light > .72;
     return (shift, sat, lightness, alpha = 1) => {
       const shiftedHue = (hue + shift + 360) % 360;
       const adjustedSaturation = clamp(sat * strength, 0, 100);
-      const adjustedLightness = clamp(lightness * luminance, 0, 100);
+      let adjustedLightness = clamp(lightness * luminance, 0, 100);
+      if (forRibbon) {
+        if (isVeryDark) {
+          // Keep silk folds and specular edges crisp even on near-black choices.
+          const floor = lightness >= 75 ? 46 : lightness >= 55 ? 28 : lightness >= 35 ? 16 : 6;
+          adjustedLightness = clamp(Math.max(adjustedLightness, floor), 0, 100);
+        } else if (isVeryLight) {
+          // Invert highlight direction on pale/white picks so silk creases stay defined.
+          const shadeDepth = lightness >= 75 ? 54 : lightness >= 55 ? 64 : 44;
+          adjustedLightness = clamp(shadeDepth, 0, 100);
+        }
+      }
       return `hsla(${shiftedHue},${adjustedSaturation}%,${adjustedLightness}%,${alpha})`;
     };
   }
   function gradient(color) {
-    const shade = palette(color);
+    const shade = palette(color, false);
     return `linear-gradient(180deg,${shade(-7, 95, 64)},${shade(3, 51, 46)} 47%,${shade(28, 59, 24)})`;
   }
   function svgFor(sheet, color, index) {
-    const shade = palette(color);
+    const { light } = analyzeColor(color);
+    const shade = palette(color, true);
     const prefix = 'xmb' + index;
-    const ink = shade(24, 73, 13, .65);
-    const glow = shade(-4, 85, 80, .72);
-    const soft = shade(-1, 77, 72, .5);
+    const isLight = light > .72;
+    const ink = isLight ? shade(18, 52, 34, .44) : shade(24, 73, 13, .65);
+    const glow = isLight ? shade(10, 48, 42, .42) : shade(-4, 85, 80, .74);
+    const soft = isLight ? shade(6, 46, 56, .38) : shade(-1, 77, 72, .52);
     return '<svg xmlns="http://www.w3.org/2000/svg" width="768" height="432"' +
       ' viewBox="0 0 1600 900" preserveAspectRatio="none"><defs>' +
       `<linearGradient id="${prefix}fill" x1="0" y1="0" x2="0.1" y2="1">` +
-        `<stop stop-color="${shade(-3, 90, 80, .15)}"/>` +
+        `<stop stop-color="${shade(-3, 90, 80, .18)}"/>` +
         `<stop offset=".28" stop-color="${shade(0, 80, 62, sheet.alpha)}"/>` +
-        `<stop offset=".56" stop-color="${shade(4, 70, 38, .22)}"/>` +
-        `<stop offset=".77" stop-color="${shade(0, 78, 68, .26)}"/>` +
-        `<stop offset="1" stop-color="${shade(10, 70, 45, .08)}"/>` +
+        `<stop offset=".56" stop-color="${shade(4, 70, 38, .25)}"/>` +
+        `<stop offset=".77" stop-color="${shade(0, 78, 68, .28)}"/>` +
+        `<stop offset="1" stop-color="${shade(10, 70, 45, .1)}"/>` +
       '</linearGradient>' +
       `<linearGradient id="${prefix}edge">` +
-        `<stop stop-color="${shade(-4, 92, 83, .52)}"/>` +
-        `<stop offset=".46" stop-color="${shade(-1, 80, 77, .15)}"/>` +
-        `<stop offset="1" stop-color="${shade(-6, 92, 86, .60)}"/>` +
+        `<stop stop-color="${shade(-4, 92, 83, .56)}"/>` +
+        `<stop offset=".46" stop-color="${shade(-1, 80, 77, .18)}"/>` +
+        `<stop offset="1" stop-color="${shade(-6, 92, 86, .64)}"/>` +
       '</linearGradient>' +
       `<filter id="${prefix}soft" x="-.15" y="-.25" width="1.3" height="1.5">` +
         '<feGaussianBlur stdDeviation="15"/></filter>' +
@@ -170,13 +199,13 @@ function createEconomyXmb(stage, getColor, onError) {
           const time = layer.animation.currentTime;
           layer.animation.effect.setKeyframes(frames(index));
           if (time !== null) layer.animation.currentTime = time;
-        } else layer.image.style.transform = frames(index,false)[0].transform;
+        } else layer.image.style.transform = frames(index, false)[0].transform;
       }
       setPlaying(playing);
     } catch { fail(); }
   }
   function renderAsset(sheet, color, index, current) {
-    return new Promise((resolve,reject) => {
+    return new Promise((resolve, reject) => {
       const loader = new Image();
       loader.onload = () => {
         loader.onload = loader.onerror = null;
@@ -186,7 +215,7 @@ function createEconomyXmb(stage, getColor, onError) {
           canvas.width = bitmapWidth; canvas.height = bitmapHeight;
           const context = canvas.getContext('2d');
           if (!context) throw new Error('Background bitmap unavailable');
-          context.drawImage(loader,0,0,bitmapWidth,bitmapHeight);
+          context.drawImage(loader, 0, 0, bitmapWidth, bitmapHeight);
           const source = canvas.toDataURL('image/png');
           if (!source.startsWith('data:image/png')) throw new Error('Background bitmap unavailable');
           canvas.width = canvas.height = 1;
@@ -194,16 +223,16 @@ function createEconomyXmb(stage, getColor, onError) {
         } catch (error) { reject(error); }
       };
       loader.onerror = () => { loader.onload = loader.onerror = null; reject(new Error('Background image unavailable')); };
-      loader.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgFor(sheet,color,index));
+      loader.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgFor(sheet, color, index));
     });
   }
-  // Build both layers before swapping the palette. A generation check discards
+  // Build all layers before swapping the palette. A generation check discards
   // late assets when the user changes the color again or leaves the page.
   function loadAssets(color) {
     const current = ++generation;
     pendingColor = color;
     stage.dataset.xmbReady = 'false';
-    Promise.all(sheets.map((sheet,index) => renderAsset(sheet,color,index,current))).then(results => {
+    Promise.all(sheets.map((sheet, index) => renderAsset(sheet, color, index, current))).then(results => {
       if (disposed || current !== generation) return;
       for (let index = 0; index < layers.length; index++) layers[index].image.src = results[index];
       stage.style.background = gradient(color);
@@ -219,7 +248,7 @@ function createEconomyXmb(stage, getColor, onError) {
       if (!loadedColor) stage.style.background = gradient(color);
       if (rect.width < 1 || rect.height < 1) return;
       const resized = rect.width !== size.width || rect.height !== size.height;
-      size = {width:rect.width,height:rect.height};
+      size = { width: rect.width, height: rect.height };
       if (pendingColor && pendingColor !== color) {
         generation++; pendingColor = '';
         stage.dataset.xmbReady = String(Boolean(loadedColor));
@@ -236,10 +265,23 @@ function createEconomyXmb(stage, getColor, onError) {
       try { layer.animation?.cancel(); } catch {}
       layer.image.removeAttribute('src'); layer.image.remove();
     }
+    bokehLayer?.remove();
+    bokehLayer = null;
     stage.dataset.xmbPlaying = 'false';
   }
   let resizer = null;
   try {
+    // Optional CSS-only bokeh layer sits behind the silk ribbons and is toggled
+    // independently via html[data-aero-bokeh="on"|"off"].
+    bokehLayer = document.createElement('div');
+    bokehLayer.className = 'xmb-bokeh-layer';
+    bokehLayer.setAttribute?.('aria-hidden', 'true');
+    for (let dot = 0; dot < 12; dot += 1) {
+      const mote = document.createElement('span');
+      mote.className = 'xmb-bokeh-mote';
+      bokehLayer.append(mote);
+    }
+    stage.append(bokehLayer);
     for (let index = 0; index < sheets.length; index++) {
       const image = document.createElement('img');
       image.className = 'xmb-ribbon-layer'; image.alt = ''; image.draggable = false;
@@ -247,13 +289,13 @@ function createEconomyXmb(stage, getColor, onError) {
       image.style.cssText = 'position:absolute;left:50%;top:50%;display:block;' +
         'width:768px;height:432px;max-width:none;margin-left:-384px;margin-top:-216px;' +
         'transform-origin:50% 50%;pointer-events:none;user-select:none;';
-      layers.push({image,animation:null});
+      layers.push({ image, animation: null });
       stage.append(image);
     }
     if (typeof ResizeObserver === 'function') { resizer = new ResizeObserver(refresh); resizer.observe(stage); }
     refresh();
   } catch (error) { destroy(); throw error; }
-  return {refresh,resize:refresh,setPlaying,destroy};
+  return { refresh, resize: refresh, setPlaying, destroy };
 }
 
 // Keep the decorative renderer independent of authentication and the collection.
@@ -267,8 +309,11 @@ function initializeXmbBackground() {
   const validColor = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
   const selectedColor = () => validColor(backgroundPicker.value) ? backgroundPicker.value : defaultColor;
   const activeAero = () => {
-    const theme = document.documentElement?.getAttribute?.('data-theme');
-    return !theme || theme === 'aero';
+    const rootEl = document.documentElement;
+    const theme = rootEl?.getAttribute?.('data-theme');
+    if (theme && theme !== 'aero') return false;
+    const customBg = rootEl?.getAttribute?.('data-theme-background');
+    return !customBg || customBg === 'default';
   };
   try {
     const savedColor = localStorage.getItem(AERO_BACKGROUND_COLOR_KEY);
@@ -277,9 +322,9 @@ function initializeXmbBackground() {
   let renderer = null, disposed = false, failed = false, pageSuspended = false, reducedMotion = null;
   try { if (typeof matchMedia === 'function') reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'); } catch {}
   function fallback() {
-    const n = parseInt(selectedColor().slice(1),16), channels = [n >> 16,n >> 8 & 255,n & 255];
-    const shade = factor => 'rgb(' + channels.map(channel => Math.round(channel*factor)).join(',') + ')';
-    background.style.background = 'linear-gradient(155deg,'+shade(.4)+','+shade(.85)+' 48%,'+shade(.25)+')';
+    const n = parseInt(selectedColor().slice(1), 16), channels = [n >> 16, n >> 8 & 255, n & 255];
+    const shade = factor => 'rgb(' + channels.map(channel => Math.round(channel * factor)).join(',') + ')';
+    background.style.background = 'linear-gradient(155deg,' + shade(.4) + ',' + shade(.85) + ' 48%,' + shade(.25) + ')';
   }
   function disableRenderer() {
     if (disposed) return;
@@ -307,7 +352,7 @@ function initializeXmbBackground() {
   }
   function onColorChange() {
     if (disposed || !activeAero()) return;
-    try { localStorage.setItem(AERO_BACKGROUND_COLOR_KEY,selectedColor()); } catch {}
+    try { localStorage.setItem(AERO_BACKGROUND_COLOR_KEY, selectedColor()); } catch {}
     refresh();
   }
   function onColorReset() {
@@ -332,30 +377,30 @@ function initializeXmbBackground() {
   function destroy() {
     if (disposed) return;
     disposed = true;
-    backgroundPicker.removeEventListener?.('input',onColorChange);
-    backgroundPicker.removeEventListener?.('change',onColorChange);
-    resetButton?.removeEventListener?.('click',onColorReset);
-    document.removeEventListener?.('visibilitychange',refresh);
-    document.removeEventListener?.('savepoint:themechange',refresh);
+    backgroundPicker.removeEventListener?.('input', onColorChange);
+    backgroundPicker.removeEventListener?.('change', onColorChange);
+    resetButton?.removeEventListener?.('click', onColorReset);
+    document.removeEventListener?.('visibilitychange', refresh);
+    document.removeEventListener?.('savepoint:themechange', refresh);
     if (typeof removeEventListener === 'function') {
-      removeEventListener('resize',refresh); removeEventListener('pagehide',onPageHide); removeEventListener('pageshow',onPageShow);
+      removeEventListener('resize', refresh); removeEventListener('pagehide', onPageHide); removeEventListener('pageshow', onPageShow);
     }
-    if (typeof reducedMotion?.removeEventListener === 'function') reducedMotion.removeEventListener('change',refresh);
+    if (typeof reducedMotion?.removeEventListener === 'function') reducedMotion.removeEventListener('change', refresh);
     else reducedMotion?.removeListener?.(refresh);
     try { renderer?.destroy(); } catch {}
     renderer = null;
   }
-  backgroundPicker.addEventListener('input',onColorChange);
-  backgroundPicker.addEventListener('change',onColorChange);
-  resetButton?.addEventListener('click',onColorReset);
-  document.addEventListener('visibilitychange',refresh);
-  document.addEventListener('savepoint:themechange',refresh);
+  backgroundPicker.addEventListener('input', onColorChange);
+  backgroundPicker.addEventListener('change', onColorChange);
+  resetButton?.addEventListener('click', onColorReset);
+  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('savepoint:themechange', refresh);
   if (typeof addEventListener === 'function') {
-    addEventListener('resize',refresh); addEventListener('pagehide',onPageHide); addEventListener('pageshow',onPageShow);
+    addEventListener('resize', refresh); addEventListener('pagehide', onPageHide); addEventListener('pageshow', onPageShow);
   }
-  if (typeof reducedMotion?.addEventListener === 'function') reducedMotion.addEventListener('change',refresh);
+  if (typeof reducedMotion?.addEventListener === 'function') reducedMotion.addEventListener('change', refresh);
   else reducedMotion?.addListener?.(refresh);
   fallback();
-  try { renderer = createEconomyXmb(background,selectedColor,disableRenderer); refresh(); } catch { disableRenderer(); }
+  try { renderer = createEconomyXmb(background, selectedColor, disableRenderer); refresh(); } catch { disableRenderer(); }
   return { refresh, destroy };
 }

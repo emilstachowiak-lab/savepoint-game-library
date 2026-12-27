@@ -1,7 +1,50 @@
-// Optional DOS desktop: locally drawn falling code with no external assets.
+// Optional DOS desktop: locally drawn falling code with CRT phosphor glow,
+// selectable phosphor tones and periodic column glitch pulses.
 // Loading the module allocates no bitmap and schedules no animation.
 (() => {
   'use strict';
+
+  function parseHexRgb(hex) {
+    if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return null;
+    const value = parseInt(hex.slice(1), 16);
+    return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+  }
+
+  function resolvePalette(tone, customHex) {
+    if (tone === 'amber') {
+      return {
+        headBright: '#fff4d1',
+        headDim: '#e2a94b',
+        glow: 'rgba(255,196,76,0.72)',
+        base: [38, 22, 4],
+        span: [212, 138, 24]
+      };
+    }
+    if (tone === 'custom') {
+      const rgb = parseHexRgb(customHex);
+      if (rgb) {
+        const peak = Math.max(rgb[0], rgb[1], rgb[2]);
+        // Keep near-black custom picks visible as cool phosphor cyan-green.
+        const boost = peak < 72 ? [54, 214, 178] : rgb.map(channel => Math.min(255, Math.round(channel * (225 / peak))));
+        const head = boost.map(channel => Math.min(255, Math.round(channel * 0.45 + 140)));
+        const dim = boost.map(channel => Math.min(255, Math.round(channel * 0.72 + 42)));
+        return {
+          headBright: `rgb(${head[0]},${head[1]},${head[2]})`,
+          headDim: `rgb(${dim[0]},${dim[1]},${dim[2]})`,
+          glow: `rgba(${boost[0]},${boost[1]},${boost[2]},0.7)`,
+          base: boost.map(channel => Math.round(channel * 0.14)),
+          span: boost.map(channel => Math.round(channel * 0.82))
+        };
+      }
+    }
+    return {
+      headBright: '#d8ffdf',
+      headDim: '#79d994',
+      glow: 'rgba(92,255,148,0.68)',
+      base: [8, 40, 14],
+      span: [13, 194, 49]
+    };
+  }
 
   function createMatrixBackground(canvas, onFailure) {
     const glyphs = Array.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン<>+=:*');
@@ -23,6 +66,21 @@
     let disposed = false;
     let failed = false;
     let failureReported = false;
+    let explicitTone = null;
+    let explicitCustomColor = null;
+
+    function currentPalette() {
+      let tone = explicitTone;
+      let customHex = explicitCustomColor;
+      try {
+        const rootEl = typeof document !== 'undefined' ? document.documentElement : null;
+        if (!tone) tone = rootEl?.dataset?.matrixTone || 'green';
+        if (!customHex && tone === 'custom' && rootEl?.style) {
+          customHex = rootEl.style.getPropertyValue?.('--dos-classic-color')?.trim() || rootEl.style['--dos-classic-color'] || '';
+        }
+      } catch {}
+      return resolvePalette(tone || 'green', customHex);
+    }
 
     function releaseBitmap() {
       try { if (canvas) canvas.width = canvas.height = 1; } catch {}
@@ -69,13 +127,14 @@
           const old = previous.get(key);
           const length = 12 + Math.floor(hash(key, 1) * 31);
           streams.push({
-            key, size, x: (column + 0.5) * spacing,
+            key, depth, size, x: (column + 0.5) * spacing,
             brightness: layer.brightness * (0.72 + hash(key, 2) * 0.28),
             speed: layer.speed * (0.65 + hash(key, 3) * 1.05),
             length, rows: height / size,
             gap: 4 + hash(key, 4) * 12,
             phase: old?.phase ?? hash(key, 5),
-            mutationRate: 2.5 + hash(key, 6) * 4.5
+            mutationRate: 2.5 + hash(key, 6) * 4.5,
+            pulsePeriod: 5.5 + hash(key, 9) * 9
           });
         }
       });
@@ -90,6 +149,7 @@
     }
     function render() {
       if (disposed || failed || width < 1 || height < 1) return;
+      const palette = currentPalette();
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.globalAlpha = 1;
       context.shadowBlur = 0;
@@ -102,25 +162,38 @@
       // keeps resize, pause and low frame rates from changing the fade profile.
       for (const stream of streams) {
         const head = stream.phase * (stream.rows + stream.length + stream.gap) - stream.gap;
-        const mutation = Math.floor(elapsed * stream.mutationRate);
+        // Periodic foreground glitch pulse brightens selected columns briefly.
+        const pulseWindow = stream.depth === 2 ? ((elapsed + stream.key * 0.37) % stream.pulsePeriod) : 99;
+        const pulseBoost = pulseWindow < 0.65 ? (1 - pulseWindow / 0.65) : 0;
+        const mutation = Math.floor(elapsed * (stream.mutationRate + pulseBoost * 6));
         context.font = `${stream.size}px "Courier New", "Noto Sans Mono", monospace`;
         for (let tail = stream.length - 1; tail >= 0; tail -= 1) {
           const y = (head - tail) * stream.size;
           if (y < -stream.size || y > height + stream.size) continue;
           const fade = Math.pow(1 - tail / stream.length, 1.65);
           const shimmer = 0.55 + hash(stream.key + tail * 17, 8) * 0.45;
-          const brightness = stream.brightness * fade * shimmer;
+          const brightness = Math.min(1.35, stream.brightness * fade * shimmer * (1 + pulseBoost * 0.48));
+          const isForegroundHead = tail === 0 && stream.brightness > 0.6;
           if (tail === 0) {
-            context.fillStyle = stream.brightness > 0.6 ? '#d8ffdf' : '#79d994';
-            context.globalAlpha = Math.min(1, stream.brightness + 0.14);
+            context.fillStyle = isForegroundHead ? palette.headBright : palette.headDim;
+            context.globalAlpha = Math.min(1, stream.brightness + 0.14 + pulseBoost * 0.12);
+            if (isForegroundHead) {
+              context.shadowColor = palette.glow;
+              context.shadowBlur = Math.round(stream.size * (0.45 + pulseBoost * 0.35));
+            }
           } else {
-            context.fillStyle = `rgb(${Math.round(8 + brightness * 13)},${Math.round(40 + brightness * 194)},${Math.round(14 + brightness * 49)})`;
+            const r = Math.min(255, Math.round(palette.base[0] + brightness * palette.span[0]));
+            const g = Math.min(255, Math.round(palette.base[1] + brightness * palette.span[1]));
+            const b = Math.min(255, Math.round(palette.base[2] + brightness * palette.span[2]));
+            context.fillStyle = `rgb(${r},${g},${b})`;
             context.globalAlpha = 1;
           }
           const character = glyphs[Math.floor(hash(stream.key + tail * 71, mutation) * glyphs.length)];
           context.fillText(character, stream.x, y);
+          if (isForegroundHead) context.shadowBlur = 0;
         }
       }
+      context.shadowBlur = 0;
       context.globalAlpha = 1;
     }
 
@@ -150,6 +223,15 @@
       lastTimestamp = null;
       lastPaint = -Infinity;
       try { frame = requestAnimationFrame(tick); } catch { fail(); }
+    }
+    function setTone(tone, customColor) {
+      if (disposed || failed) return;
+      const nextTone = tone || null;
+      const nextCustom = customColor || null;
+      if (nextTone === explicitTone && nextCustom === explicitCustomColor) return;
+      explicitTone = nextTone;
+      explicitCustomColor = nextCustom;
+      try { render(); } catch { fail(); }
     }
     function resize() {
       if (disposed || failed) return false;
@@ -199,7 +281,7 @@
       canvas?.removeEventListener?.('contextlost', onContextLost);
       return null;
     }
-    return { resize, setPlaying, destroy };
+    return { resize, setPlaying, setTone, destroy };
   }
 
   window.SavepointMatrix = Object.freeze({ create: createMatrixBackground });
